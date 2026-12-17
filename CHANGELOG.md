@@ -1,3 +1,13 @@
+# Docházka 2.2.0 – integrační testovací verze
+
+- Tichá neblokující synchronizace se základními revizemi, sloučením různých polí, diagnostikou a volitelnými společnými pravidly.
+- Nový odpočet dalších přestávek, ruční oběd celkem, vysvětlení polí, výpočty widgetů sjednoceny.
+- Kompaktní mobilní výkaz, spodní navigace, sbalitelné karty a minulý měsíc.
+- Hromadné události a směny, simulátor odchodu, převod dovolené a roční statistiky.
+- Windows widget: rozměry, údaje, průhlednost, poloha, volba tray ukazatele.
+- Ověřené stažení aktualizace, záloha před stažením, Android biometrie a Windows Hello na podporovaném zařízení.
+- Testy nové logiky; Pages pouze po úspěšném build. Přímé distribuční soubory.
+
 # Změny
 
 ## 2.1.0
