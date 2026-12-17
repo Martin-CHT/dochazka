@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -86,7 +87,7 @@ func proxy(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", "text/plain;charset=utf-8")
 	res, e := client.Do(req)
 	if e != nil {
 		fail(w, e)
@@ -179,6 +180,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			proxy(w, r)
+		case "api/update-download":
+			if r.Method!="POST" { http.Error(w,"Method",405);return }
+			downloadUpdate22(w,r)
 		case "api/quit":
 			if r.Method != "POST" {
 				http.Error(w, "Method", 405)
@@ -275,7 +279,7 @@ func main() {
 		return
 	}
 	key = hex.EncodeToString(b)
-	u := url.URL{Scheme: "http", Host: l.Addr().String(), Path: "/" + key + "/"}
+	u := url.URL{Scheme: "http", Host: "localhost:47831", Path: "/" + key + "/"}
 	fmt.Println(u.String())
 	if os.Getenv("DOCHAZKA_NO_BROWSER") == "" {
 		go desktop(u.String())
@@ -289,4 +293,28 @@ func main() {
 	if e = srv.Serve(l); e != nil {
 		fatal(e.Error())
 	}
+}
+
+var updateMu sync.Mutex
+var updateURL22=regexp.MustCompile("^https://github\\.com/Martin-CHT/dochazka/releases/download/v[0-9A-Za-z._-]+/Dochazka\\.exe$")
+var updateHash22=regexp.MustCompile("^[a-fA-F0-9]{64}$")
+func downloadUpdate22(w http.ResponseWriter,r *http.Request){
+ updateMu.Lock();defer updateMu.Unlock()
+ b,e:=readBody(w,r,16384);if e!=nil{fail(w,e);return}
+ var p struct{URL,SHA256 string};if json.Unmarshal(b,&p)!=nil||!updateURL22.MatchString(p.URL)||!updateHash22.MatchString(p.SHA256){fail(w,errors.New("Neplatný zdroj aktualizace nebo SHA-256."));return}
+ // Back up data before any download. Never replace the running executable automatically.
+ mu.Lock()
+ data,err:=os.ReadFile(dataFile)
+ if err==nil{if !json.Valid(data){err=errors.New("Poškozený datový soubor.")}else{err=atomic(dataFile+".before-update-"+time.Now().Format("20060102-150405"),data)}}
+ mu.Unlock()
+ if err!=nil&&!os.IsNotExist(err){fail(w,err);return}
+ client:=&http.Client{Timeout:55*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{h:=req.URL.Hostname();if len(via)>4||req.URL.Scheme!="https"||(h!="github.com"&&h!="release-assets.githubusercontent.com"&&h!="objects.githubusercontent.com"){return errors.New("Nepovolené přesměrování aktualizace")};return nil}}
+ res,err:=client.Get(p.URL);if err!=nil{fail(w,err);return};defer res.Body.Close()
+ if res.StatusCode!=200{fail(w,fmt.Errorf("GitHub HTTP %d",res.StatusCode));return}
+ const limit=100<<20
+ tmp,err:=os.CreateTemp(filepath.Dir(dataFile),"dochazka-update-*");if err!=nil{fail(w,err);return};name:=tmp.Name();defer os.Remove(name)
+ hash:=sha256.New();n,err:=io.Copy(io.MultiWriter(tmp,hash),io.LimitReader(res.Body,limit+1));closeErr:=tmp.Close()
+ if err!=nil||closeErr!=nil||n<1024||n>limit||!strings.EqualFold(hex.EncodeToString(hash.Sum(nil)),p.SHA256){fail(w,errors.New("Stažený soubor neodpovídá kontrolnímu součtu."));return}
+ out:=filepath.Join(filepath.Dir(dataFile),"Dochazka-next.exe");if _,err=os.Stat(out);err==nil{fail(w,errors.New("Dochazka-next.exe už existuje. Přesuň nebo odstraň jej."));return}
+ if err=os.Rename(name,out);err!=nil{fail(w,err);return};b,_=json.Marshal(map[string]any{"ok":true,"file":out});reply(w,b)
 }
