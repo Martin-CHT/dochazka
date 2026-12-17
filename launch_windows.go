@@ -14,7 +14,7 @@ func fatal(s string) {
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(t)), 0x10)
 }
 func launch(u string) {
-	if h := call(user32, "FindWindowW", 0, u16("Docházka 2.1")); h != 0 {
+	if h := call(user32, "FindWindowW", 0, u16("Docházka 2.2")); h != 0 {
 		call(user32, "ShowWindow", h, 9)
 		call(user32, "SetForegroundWindow", h)
 		return
