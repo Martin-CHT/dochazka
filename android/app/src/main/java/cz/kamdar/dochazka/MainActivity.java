@@ -63,8 +63,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void exportBinary(String name,String base64,String type){try{byte[] bytes=android.util.Base64.decode(base64,android.util.Base64.DEFAULT);if(bytes.length>LIMIT||!name.matches("[A-Za-z0-9._-]{1,120}"))return;runOnUiThread(()->{if(pendingExport!=null||pendingBytes!=null){toast("Dokonči předchozí export.");return;}pendingBytes=bytes;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE,name);try{startActivityForResult(i,EXPORT);}catch(Exception e){pendingBytes=null;toast("Nelze otevřít výběr souboru.");}});}catch(Exception e){toast("Export selhal.");}}
 
         @JavascriptInterface public void request(String id,String method,String payload){
-            if(!"sync".equals(method)&&!"update".equals(method))return;
-            worker.execute(()->{try{String result="update".equals(method)?checkUpdate():sync(payload);js("window.dochazkaNativeResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+",null)");}catch(Exception e){js("window.dochazkaNativeResult("+JSONObject.quote(id)+",null,"+JSONObject.quote(String.valueOf(e.getMessage()))+")");}});
+            if("biometric".equals(method)){runOnUiThread(()->biometric22(id));return;}if(!"sync".equals(method)&&!"update".equals(method)&&!"downloadUpdate".equals(method))return;
+            worker.execute(()->{try{String result="update".equals(method)?checkUpdate():"downloadUpdate".equals(method)?downloadUpdate22(payload):sync(payload);js("window.dochazkaNativeResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+",null)");}catch(Exception e){js("window.dochazkaNativeResult("+JSONObject.quote(id)+",null,"+JSONObject.quote(String.valueOf(e.getMessage()))+")");}});
         }
         @JavascriptInterface public void exportFile(String name,String text,String type){
             if(text.length()>LIMIT||!name.matches("[A-Za-z0-9._-]{1,120}")){toast("Neplatný export.");return;}
@@ -72,7 +72,53 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void importFile(){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");try{startActivityForResult(i,IMPORT);}catch(Exception e){toast("Nelze otevřít výběr souboru.");}});}
     }
-    private static String checkUpdate() throws Exception {HttpURLConnection c=(HttpURLConnection)new URL("https://api.github.com/repos/Martin-CHT/dochazka/releases/latest").openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);if(c.getResponseCode()!=200)throw new IOException("Vydání zatím není dostupné.");return read(c.getInputStream(),LIMIT);}finally{c.disconnect();}}
+    private static String checkUpdate() throws Exception {HttpURLConnection c=(HttpURLConnection)new URL("https://api.github.com/repos/Martin-CHT/dochazka/releases?per_page=20").openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);if(c.getResponseCode()!=200)throw new IOException("Vydání zatím není dostupné.");return read(c.getInputStream(),LIMIT);}finally{c.disconnect();}}
+
+    private void biometricReply22(String id, boolean ok, String error){
+        js("window.dochazkaNativeResult("+JSONObject.quote(id)+","+(ok?JSONObject.quote("{\"ok\":true}"):"null")+","+(error==null?"null":JSONObject.quote(error))+")");
+    }
+    private void biometric22(String id){
+        if(android.os.Build.VERSION.SDK_INT<28){biometricReply22(id,false,"Biometrie vyžaduje Android 9 nebo novější.");return;}
+        try{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.hardware.biometrics.BiometricManager bm=getSystemService(android.hardware.biometrics.BiometricManager.class);
+                if(bm==null||bm.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG)!=android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS){biometricReply22(id,false,"Silná biometrie není nastavena nebo dostupná.");return;}
+            }
+            android.hardware.biometrics.BiometricPrompt.Builder b=new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Docházka").setSubtitle("Ověření identity").setNegativeButton("Použít PIN",getMainExecutor(),(d,w)->biometricReply22(id,false,"Ověření zrušeno."));
+            if(android.os.Build.VERSION.SDK_INT>=30)b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
+            b.build().authenticate(new android.os.CancellationSignal(),getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult a){biometricReply22(id,true,null);}
+                @Override public void onAuthenticationError(int code,CharSequence err){biometricReply22(id,false,String.valueOf(err));}
+            });
+        }catch(Exception e){biometricReply22(id,false,"Biometrie není dostupná: "+e.getMessage());}
+    }
+    private String downloadUpdate22(String input) throws Exception{
+        if(input.length()>LIMIT)throw new IOException("Záloha je příliš velká.");
+        JSONObject p=new JSONObject(input);String address=p.getString("url"),hash=p.getString("sha256"),backup=p.getString("backup");
+        if(!address.matches("https://github\\.com/Martin-CHT/dochazka/releases/download/v[0-9A-Za-z._-]+/Dochazka(?:-test)?\\.apk")||!hash.matches("[a-fA-F0-9]{64}"))throw new IOException("Neplatný zdroj nebo kontrolní součet.");
+        new JSONObject(backup);android.util.AtomicFile safe=new android.util.AtomicFile(new File(getFilesDir(),"dochazka-before-update.json"));FileOutputStream stream=safe.startWrite();try{stream.write(backup.getBytes(StandardCharsets.UTF_8));safe.finishWrite(stream);}catch(Exception e){safe.failWrite(stream);throw e;}
+        File tmp=File.createTempFile("update-",".apk",getCacheDir());
+        try{
+            java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");long total=0;boolean done=false;
+            for(int i=0;i<5;i++){
+                URL url=new URL(address);String host=url.getHost();if(!url.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")))throw new IOException("Nepovolené přesměrování.");
+                HttpURLConnection c=(HttpURLConnection)url.openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(45000);int code=c.getResponseCode();
+                    if(code==301||code==302||code==303||code==307||code==308){String next=c.getHeaderField("Location");if(next==null)throw new IOException("Chybí přesměrování.");address=new URL(url,next).toString();continue;}if(code!=200)throw new IOException("GitHub HTTP "+code);
+                    try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(tmp)){byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1){total+=n;if(total>100L*1024*1024)throw new IOException("Příliš velká aktualizace.");md.update(buf,0,n);out.write(buf,0,n);}}done=true;break;
+                }finally{c.disconnect();}
+            }
+            StringBuilder hex=new StringBuilder();for(byte b:md.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));if(!done||total<1024||!hex.toString().equalsIgnoreCase(hash))throw new IOException("Kontrolní součet APK nesouhlasí.");
+            if(android.os.Build.VERSION.SDK_INT>=29){
+                android.content.ContentValues values=new android.content.ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"Dochazka-aktualizace.apk");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/vnd.android.package-archive");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS);values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+                android.net.Uri uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Nelze uložit APK.");
+                try{try(InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Nelze otevřít soubor.");byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,values,null,null);}catch(Exception e){getContentResolver().delete(uri,null,null);throw e;}
+                return new JSONObject().put("ok",true).put("file","Stažené soubory / Dochazka-aktualizace.apk").toString();
+            }
+            // Older versions use the system document picker to export the verified APK.
+            byte[] data=java.nio.file.Files.readAllBytes(tmp.toPath());if(data.length>LIMIT)throw new IOException("Na tomto Androidu použij ruční stažení.");
+            new Bridge().exportBinary("Dochazka-aktualizace.apk",android.util.Base64.encodeToString(data,android.util.Base64.NO_WRAP),"application/vnd.android.package-archive");return new JSONObject().put("ok",true).put("file","Vyber cílovou složku pro ověřené APK").toString();
+        }finally{tmp.delete();}
+    }
     private static String sync(String request) throws Exception {
         if(request.length()>12*1024*1024)throw new IOException("Příliš velká data.");
         JSONObject p=new JSONObject(request);String address=p.getString("url");
