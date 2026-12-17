@@ -3,7 +3,7 @@ android {
     // Legacy application ID is intentionally preserved for upgrades and local WebView data.
     namespace 'cz.kamdar.dochazka'
     compileSdk 35
-    defaultConfig { applicationId 'cz.kamdar.dochazka'; minSdk 26; targetSdk 35; versionCode 21; versionName '2.1.0' }
+    defaultConfig { applicationId 'cz.kamdar.dochazka'; minSdk 26; targetSdk 35; versionCode 22; versionName '2.2.0' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     if (System.getenv('ANDROID_KEYSTORE_PATH')) {
         signingConfigs {
