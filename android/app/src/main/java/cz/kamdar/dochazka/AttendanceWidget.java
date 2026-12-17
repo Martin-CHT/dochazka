@@ -14,7 +14,7 @@ public class AttendanceWidget extends AppWidgetProvider {
     protected int layout(){return R.layout.widget_small;}
     static String hm(int n){n=Math.abs(n);return String.format(Locale.ROOT,"%02d:%02d",n/60,n%60);}
     static String sign(int n){return (n<0?"−":n>0?"+":"")+hm(n);}
-    static int work(JSONObject j,int raw){int deduction=raw>j.optInt("threshold",360)?Math.min(raw,Math.max(0,j.optInt("lunch",30)-j.optInt("inGap"))):0;int w=raw-deduction,step=j.optInt("round");return step==5||step==10||step==15?(int)Math.round((double)w/step)*step:w;}
+    static int work(JSONObject j,int raw){int meal=j.isNull("customLunch")?j.optInt("lunch",30):j.optInt("customLunch");int deduction=(!j.isNull("customLunch")||raw>j.optInt("threshold",360))?Math.min(raw,Math.max(0,meal-j.optInt("inGap"))):0;int w=Math.max(0,raw-deduction-j.optInt("extraBreak")),step=j.optInt("round");return step==5||step==10||step==15?(int)Math.round((double)w/step)*step:w;}
     static int credit(JSONObject j,int work){if(!j.isNull("explicitCredit"))return j.optInt("explicitCredit");String status=j.optString("status");return java.util.Arrays.asList("vacation","sick","comp","doctor","trip","training","home").contains(status)?Math.max(0,j.optInt("fund")-work):0;}
     static String finish(JSONObject j,int raw,int n,int goal){for(int t=n;t<=1440;t++){int w=work(j,raw+t-n);if(w+credit(j,w)>=goal)return hm(t);}return "Další den";}
     static synchronized String token(Context c){android.content.SharedPreferences p=c.getSharedPreferences("dochazka-widget",0);String t=p.getString("actionToken",null);if(t==null){t=java.util.UUID.randomUUID().toString()+java.util.UUID.randomUUID().toString();p.edit().putString("actionToken",t).commit();}return t;}
