@@ -1,8 +1,10 @@
 name: GitHub Pages – Docházka PWA
 on:
   workflow_dispatch:
-  push:
-    branches: [main, master]
+  workflow_run:
+    workflows: ["Sestavení Docházky"]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
   pages: write
@@ -11,13 +13,49 @@ concurrency:
   group: dochazka-pages
   cancel-in-progress: true
 jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - name: Ověření konfigurace Pages
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          result=$(gh api "repos/$GITHUB_REPOSITORY/pages" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if printf '%s' "$result" | grep -q 'HTTP 404'; then
+              echo 'enabled=false' >> "$GITHUB_OUTPUT"
+              echo '::warning::GitHub Pages není zapnuto. Settings > Pages > Source > GitHub Actions. Nasazení nebylo provedeno.'
+              echo '### Pages: nasazení neprovedeno – zapni Settings > Pages > Source > GitHub Actions.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            printf '%s\n' "$result"
+            exit "$status"
+          fi
+          if [ "$(printf '%s' "$result" | jq -r '.build_type')" != 'workflow' ]; then
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Nastav zdroj Pages na GitHub Actions; nasazení nebylo provedeno.'
+            echo '### Pages: nasazení neprovedeno – nesprávný zdroj sestavení.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
   deploy:
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
