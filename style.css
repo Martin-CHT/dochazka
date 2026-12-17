@@ -19,3 +19,38 @@ header{padding:10px;flex-wrap:wrap}.headright{min-width:0;justify-content:flex-s
 
 .mobileNav,.mobileEdit{display:none}.planning22{margin-bottom:14px}.planning22 label{font-size:12px}.planning22 input{max-width:145px}
 @media screen and (max-width:700px){body{padding-bottom:65px}body>nav:not(.mobileNav){display:none}.mobileNav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:90;justify-content:space-around;padding:5px 2px env(safe-area-inset-bottom,0px);gap:0}.mobileNav button{flex:1;padding:12px 3px;font-size:12px}.tablepanel tr[data-date]{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);padding:7px 9px;margin:4px 0;gap:4px}.tablepanel tr:not(.expanded) td:not(:nth-child(1)):not(:nth-child(4)):not(:nth-child(6)){display:none}.tablepanel tr:not(.expanded) td:nth-child(1)::before{display:none}.tablepanel tr:not(.expanded) td:nth-child(1){align-self:center;font-size:12px}.tablepanel tr.expanded{grid-template-columns:repeat(2,minmax(0,1fr))}.mobileEdit{display:block;margin-left:auto;margin-top:5px}.planning22 .row{margin:6px 0}}
+
+/* 2.2 — compact attendance and accessible disclosures */
+.bulkgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.bulkgrid label{display:block;color:var(--muted);font-size:12px;min-width:0}
+.bulkgrid input,.bulkgrid select{display:block;width:100%;margin-top:4px;max-width:none}
+details{border-bottom:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;font-weight:650;color:var(--ink);padding:5px 0}
+.fieldHelp{font-size:12px;line-height:1.55;border:0;margin:-7px 0 8px;padding:0;color:var(--muted)}
+.fieldHelp summary{color:var(--accent);font-weight:500;padding:3px 0}
+#syncLog{font:12px/1.5 Segoe UI,system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+#pastToggle{width:100%;margin-bottom:7px;text-align:left;background:var(--sub)!important}
+.bulkSelected{outline:2px solid var(--accent)!important;outline-offset:-2px}
+#calendar .bulkSelected{background:var(--selection)!important}
+#stats details p{line-height:1.6}
+@media screen and (max-width:700px){
+  html,body{max-width:100%;overflow-x:hidden}
+  main{padding:10px 8px 20px}
+  header{gap:6px;padding:8px 10px}
+  header .brand span{display:none}
+  .headright{gap:5px;font-size:11px}
+  .headright button{padding:6px 8px}
+  .bulkgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .bulkgrid input,.bulkgrid select{width:100%;min-width:0;padding:7px}
+  .planning22{padding:10px}
+  .planning22 input{max-width:100%}
+  .mobileNav button.active{border-bottom-color:var(--accent)!important}
+  .tablepanel{padding:9px}
+  .tablepanel tr[data-date]{padding:4px 7px;min-height:36px;margin:3px 0}
+  .tablepanel tr:not(.expanded) td:nth-child(4),.tablepanel tr:not(.expanded) td:nth-child(6){text-align:right;align-self:center}
+  .tablepanel tr:not(.expanded) td:nth-child(4)::before,.tablepanel tr:not(.expanded) td:nth-child(6)::before{font-size:9px}
+  .tablepanel tr.expanded{padding:9px}
+  #calendar button{min-height:30px}
+  #stats .tablewrap{max-height:none;overflow-x:auto}
+}
+@media print{.planning22,.mobileNav,#pastToggle,#bulkSelect,.mobileEdit{display:none!important}.tablepanel tr[data-date]{display:table-row!important}.tablepanel td{display:table-cell!important}}
