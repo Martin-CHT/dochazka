@@ -1,3 +1,27 @@
+# Docházka 2.2.0
+
+Osobní evidence pracovní docházky pro Windows, Android a web.
+
+## Aktualizace a první zkouška
+
+- Před instalací nové verze exportujte zálohu JSON na všech používaných zařízeních.
+- Windows: ukončete Docházku včetně tray ikony, nahraďte pouze EXE. Zachovejte dochazka-data.json a zálohy vedle EXE.
+- Android: nainstalujte APK jako aktualizaci. **Pokud Android hlásí jiný podpis, neodinstalovávejte původní aplikaci.** Testovací APK z GitHub Actions nemusí mít stejný podpis. Pro trvalé aktualizace použijte stabilní soukromý podpisový klíč v GitHub Secrets. Nikdy jej nedávejte do repozitáře.
+- HTML a PWA: stáhněte HTML nebo použijte Pages. HTML lokálně používá úložiště prohlížeče, zálohujte před změnou umístění.
+- GAS: nahraďte kód v existující tabulce, uložte, zvolte Nasadit > Spravovat nasazení > Upravit > Nová verze. Neměňte URL, SYNC_TOKEN ani tabulku. Aktualizujte všechny klienty na 2.2; staré klienty nepoužívejte k úpravám nových záznamů.
+- Automatická synchronizace je tichá a neblokující; konflikty různých polí se slučují, kolize stejných polí se řeší ručně. V Nastavení je historie přenosů. Při prvním sdílení pravidel použijte na hlavním zařízení Odeslat místní pravidla, na druhém Převzít cloudová pravidla a na obou zaškrtněte Synchronizovat pracovní pravidla a uložte. PIN, vzhled, biometrie, párovací kód ani Wi-Fi se nesdílejí.
+- Oběd: prázdné pole = automaticky; 0 = bez dodatečného odpočtu oběda; jiná hodnota = celková délka oběda, od níž se odečtou zaznamenané mezery. Další nezaznamenané přestávky uvádějte samostatně. Dřívější ruční údaj zůstává zachován.
+- Dovolená: v ročních statistikách nastavte nárok pro každý rok, počáteční převod a rok převodu. Nevyčerpané minuty se přenesou. Plánované dny se vykazují odděleně.
+- Windows widget: vzhled a vybrané údaje v Nastavení, poloha se ukládá při přemístění nebo zavření. Ikona ukazuje vybranou metriku. PIN lze doplnit Windows Hello přes podporovaný platformní WebAuthn na localhost; Android má systémovou biometrii. Zámek rozhraní nešifruje data.
+- Aktualizace: dostupné ověřené soubory se stáhnou se zálohou po potvrzení. Windows uloží Dochazka-next.exe; ukončete původní proces a soubor ručně nahraďte. Android použije systémový instalační postup. Pokud není k dispozici SHA-256 v metadatech vydání, použijte ruční stažení z Releases.
+- Pages: v Settings > Pages > Source vyberte GitHub Actions. Workflow se nasazuje až po úspěšném sestavení. Pokud Pages není aktivní, vypíše důvod a skutečné nasazení přeskočí.
+
+## Sestavení
+
+GitHub Actions provádí kontrolu JavaScriptu a GAS, sestaví Windows EXE, HTML a Android APK. Po úspěchu obou sestavení na hlavní větvi publikuje testovací vydání s přímými soubory a SHA256SUMS.txt. Testovací build není potvrzením funkčnosti na fyzickém zařízení.
+
+Další funkce a původní pokyny z verze 2.1:
+
 # Docházka 2.1.0 – kandidát k uživatelskému ověření
 
 Osobní evidence docházky pro Windows, Android a web. České rozhraní, místní data, volitelný Google Apps Script (GAS) a synchronizace Google Sheets. Výchozí denní fond 480 min, přestávka 30 min, korekce příchodu −5 a odchodu +5 min.
