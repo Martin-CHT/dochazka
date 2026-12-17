@@ -2,7 +2,7 @@ name: Sestavení Docházky
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, v2.2-integration]
     tags: ['v*']
 permissions:
   contents: read
@@ -29,6 +29,7 @@ jobs:
           node tests-v2.js
           node tests-ui.js
           node tests-v21.js
+          node tests-v22.js
           python make_icon.py
           python make_html.py
       - name: Windows x64
@@ -37,19 +38,19 @@ jobs:
           GOARCH: amd64
           CGO_ENABLED: '0'
         run: |
-          mkdir -p dist/windows
-          go build -trimpath -ldflags '-H=windowsgui -s -w' -o dist/windows/Dochazka.exe .
-          cp logo.ico ikona-prace.ico ikona-volno.ico Code.gs README.md dist/windows/
-          (cd dist/windows && zip -q ../Dochazka-Windows-x64.zip *)
+          mkdir -p dist
+          go build -trimpath -ldflags '-H=windowsgui -s -w' -o dist/Dochazka.exe .
+          file dist/Dochazka.exe | grep 'PE32+'
           cp Dochazka.html Code.gs dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Dochazka-Windows-a-web
           path: |
-            dist/Dochazka-Windows-x64.zip
+            dist/Dochazka.exe
             dist/Dochazka.html
             dist/Code.gs
   android:
+    needs: windows-web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,12 +90,13 @@ jobs:
             gradle -p android --no-daemon :app:assembleDebug
             cp android/app/build/outputs/apk/debug/app-debug.apk dist/Dochazka-test.apk
           fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Dochazka-Android
           path: dist/*.apk
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [windows-web, android]
     runs-on: ubuntu-latest
     permissions:
@@ -110,4 +112,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Docházka $GITHUB_REF_NAME" --notes-file CHANGELOG.md --prerelease
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v2.2.0-test.$GITHUB_RUN_NUMBER"; fi
+          (cd dist && sha256sum Dochazka.exe *.apk Dochazka.html Code.gs > SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Docházka $tag" --notes-file CHANGELOG.md --prerelease
+          fi
