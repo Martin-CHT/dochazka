@@ -119,7 +119,7 @@ type interval struct {
 type dayWin struct {
 	Status                string
 	Intervals             []interval
-	Lunch, Credit, Target *int
+	Lunch, Credit, Target, LunchTotal, ExtraBreak *int
 }
 type rulesWin struct {
 	Work, Lunch, Threshold, Round       int
@@ -131,6 +131,8 @@ type rulesWin struct {
 	ArrivalOffset, DepartureOffset      *int
 	HotArrival, HotDeparture, HotWidget string
 	Theme, Profile                      string
+	TrayMetric, WidgetSize, WidgetFields string
+	WidgetOpacity int
 }
 type dataWin struct {
 	Rules   rulesWin
@@ -210,16 +212,15 @@ func calcWin(date time.Time, d *dayWin, r rulesWin, n int, cur bool) (fund, work
 		raw += maxW(0, end-x.Start)
 		last = end
 	}
+	meal:=r.Lunch
 	inGap := gap
-	if d.Lunch != nil {
-		inGap = minW(inGap, *d.Lunch)
-	}
-	inGap = minW(inGap, r.Lunch)
+	if d.LunchTotal!=nil { meal=*d.LunchTotal } else if d.Lunch != nil { inGap = minW(inGap, *d.Lunch) }
+	inGap = minW(inGap, meal)
 	deduct := 0
-	if raw > r.Threshold {
-		deduct = minW(raw, maxW(0, r.Lunch-inGap))
-	}
-	work = raw - deduct
+	if d.LunchTotal!=nil || raw > r.Threshold { deduct = minW(raw, maxW(0, meal-inGap)) }
+	extra:=0
+	if d.ExtraBreak!=nil { extra=minW(maxW(0,raw-deduct),maxW(0,*d.ExtraBreak)) }
+	work = raw - deduct - extra
 	if r.Round == 5 || r.Round == 10 || r.Round == 15 {
 		work = (work + r.Round/2) / r.Round * r.Round
 	}
@@ -346,7 +347,7 @@ func setWidgetText(h uintptr, s string) {
 		textWin(h, s)
 	}
 }
-func updateWindow(f, w, c, prior int, o bool, finish, zero string) {
+func updateWindow(f, w, c, prior int, o bool, finish, zero string, r rulesWin) {
 	status := "Mimo práci"
 	label := "Příchod"
 	if o {
@@ -360,13 +361,20 @@ func updateWindow(f, w, c, prior int, o bool, finish, zero string) {
 	setWidgetText(titleH, "Docházka  ·  "+status)
 	setWidgetText(heroH, hmWin(remaining))
 	setWidgetText(statusH, "ZBÝVÁ DO DENNÍHO FONDU")
-	setWidgetText(detailH, fmt.Sprintf("Odpracováno     %s\r\nOdchod dnes      %s\r\nNulové saldo      %s\r\nSaldo měsíce     %s", hmWin(w), finish, zero, signWin(prior+w+c-f)))
+	fields:=r.WidgetFields
+	if fields=="" { fields="work,finish,zero,month" }
+	var lines []string
+	for _,field:=range strings.Split(fields,",") {
+		switch strings.TrimSpace(field) {case "work":lines=append(lines,"Odpracováno     "+hmWin(w));case "finish":lines=append(lines,"Odchod dnes      "+finish);case "zero":lines=append(lines,"Nulové saldo      "+zero);case "month":lines=append(lines,"Saldo měsíce     "+signWin(prior+w+c-f))}
+	}
+	setWidgetText(detailH,strings.Join(lines,"\r\n"))
 	setWidgetText(punchH, label)
 	setWidgetText(pinH, map[bool]string{true: "Uvolnit", false: "Připnout"}[widgetPinned])
 }
 func refreshTray() {
 	d := getState()
 	themeWidget(d.Rules)
+	layoutWidget22(d.Rules)
 	if d.Rules.Work == 0 {
 		setWidgetText(titleH, "Docházka · bez dat")
 		setWidgetText(heroH, "—")
@@ -423,7 +431,7 @@ func refreshTray() {
 		percentage = minW(100, (w+c)*100/f)
 	}
 	call(user32, "SendMessageW", progressH, 0x402, uintptr(percentage), 0)
-	updateWindow(f, w, c, prior, o, finish, zero)
+	updateWindow(f, w, c, prior, o, finish, zero,d.Rules)
 	status := "Mimo práci"
 	if o {
 		status = "V práci"
@@ -431,7 +439,9 @@ func refreshTray() {
 	remaining := maxW(0, f-w-c)
 	utf16arr(trayData.Tip[:], "Docházka · "+status+" · Zbývá "+hmWin(remaining)+" · Odchod "+finish)
 	trayData.Flags = 6
-	trayData.Icon = updateCounter(remaining, o)
+	metric:=remaining
+	switch d.Rules.TrayMetric { case "worked":metric=w;case "zero":metric=maxW(0,f-prior-w-c) }
+	trayData.Icon = updateCounter(metric, o)
 	if trayData.Icon == 0 {
 		trayData.Icon = iconH
 	}
@@ -585,7 +595,11 @@ func wndProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			showDesktopWidget()
 		}
 		return 0
+	case 0x0232: // WM_EXITSIZEMOVE
+		saveWidgetPosition22()
+		return 0
 	case 0x0010:
+		saveWidgetPosition22()
 		widgetPinned = false
 		call(user32, "SetWindowPos", h, ^uintptr(1), 0, 0, 0, 0, 3)
 		call(user32, "ShowWindow", h, 0)
@@ -648,7 +662,7 @@ func desktop(u string) {
 	class, _ := syscall.UTF16PtrFromString("DochazkaTray")
 	w := wc{Proc: syscall.NewCallback(wndProc), Instance: inst, Icon: iconH, Cursor: call(user32, "LoadCursorW", 0, 32512), Brush: 6, Name: class}
 	call(user32, "RegisterClassW", uintptr(unsafe.Pointer(&w)))
-	trayH = call(user32, "CreateWindowExW", 0x00040000, uintptr(unsafe.Pointer(class)), u16("Docházka"), 0x00CA0000, 0, 0, 364, 356, 0, 0, inst, 0)
+	trayH = call(user32, "CreateWindowExW", 0x00040000|0x00080000, uintptr(unsafe.Pointer(class)), u16("Docházka"), 0x00CA0000, 0, 0, 364, 356, 0, 0, inst, 0)
 	if trayH == 0 {
 		return
 	}
@@ -673,6 +687,8 @@ func desktop(u string) {
 	call(user32, "SendMessageW", heroH, 0x30, heroFont, 1)
 	call(user32, "SendMessageW", titleH, 0x30, titleFont, 1)
 	themeWidget(getState().Rules)
+	layoutWidget22(getState().Rules)
+	restoreWidgetPosition22()
 
 	trayData = nid{H: trayH, ID: 1, Flags: 7, Callback: trayMessage, Icon: iconH}
 	trayData.Size = uint32(unsafe.Sizeof(trayData))
@@ -704,3 +720,24 @@ func openNativeWidget() {
 		call(user32, "PostMessageW", trayH, 0x8003, 0, 0)
 	}
 }
+
+var widgetLayout22 string
+func layoutWidget22(r rulesWin){
+ size:=r.WidgetSize
+ if size!="compact"&&size!="large"{size="normal"}
+ opacity:=r.WidgetOpacity;if opacity<50||opacity>100{opacity=100}
+ sig:=fmt.Sprintf("%s/%d",size,opacity);if sig==widgetLayout22{return};widgetLayout22=sig
+ call(user32,"SetLayeredWindowAttributes",trayH,0,uintptr(opacity*255/100),2)
+ width,height:=364,356
+ detailY,detailHeight,buttonY,undoY:=143,86,237,274
+ switch size{case "compact":width,height=364,306;detailY,detailHeight,buttonY,undoY=112,64,181,218
+ case "large":width,height=444,385;detailY,detailHeight,buttonY,undoY=147,112,267,304}
+ call(user32,"SetWindowPos",trayH,0,0,0,uintptr(width),uintptr(height),0x0002|0x0004|0x0010)
+ inner:=width-52
+ move:=func(h uintptr,x,y,w,z int){call(user32,"MoveWindow",h,uintptr(x),uintptr(y),uintptr(w),uintptr(z),1)}
+ move(titleH,18,12,inner,26);move(statusH,18,42,inner,20);heroY,heroHeight,barY:=62,53,122;if size=="compact"{heroHeight,barY=43,103}
+ move(heroH,18,heroY,inner,heroHeight);move(progressH,18,barY,inner,8);move(detailH,18,detailY,inner,detailHeight)
+ bw:=(inner-12)/3;move(punchH,18,buttonY,bw,32);move(openH,18+bw+6,buttonY,bw,32);move(pinH,18+2*(bw+6),buttonY,bw,32);move(undoH,18,undoY,inner,25)
+}
+func saveWidgetPosition22(){if trayH==0{return};var r rect;if call(user32,"GetWindowRect",trayH,uintptr(unsafe.Pointer(&r)))==0{return};b,_:=json.Marshal([]int32{r.L,r.T});_ = atomic(filepath.Join(filepath.Dir(dataFile),"dochazka-widget-position.json"),b)}
+func restoreWidgetPosition22(){b,e:=os.ReadFile(filepath.Join(filepath.Dir(dataFile),"dochazka-widget-position.json"));if e!=nil{return};var p []int32;if json.Unmarshal(b,&p)!=nil||len(p)!=2{return};q:=point{X:p[0]+30,Y:p[1]+20};packed:=uintptr(uint64(uint32(q.X))|uint64(uint32(q.Y))<<32);if call(user32,"MonitorFromPoint",packed,0)==0{return};call(user32,"SetWindowPos",trayH,0,uintptr(int64(p[0])),uintptr(int64(p[1])),0,0,0x0001|0x0004|0x0010)}
