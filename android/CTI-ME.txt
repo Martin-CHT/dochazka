@@ -1,0 +1,2 @@
+Docházka 2.0 – Android
+Otevři složku android v Android Studio, použij JDK 17 a Android SDK 35, Gradle 8.9. Doporučený způsob sestavení je GitHub Actions z kořene projektu. Postup v README.md. APK nebylo v tomto prostředí sestaveno. Zachovej stejný podpis pro aktualizace bez ztráty místních dat.

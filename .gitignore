@@ -1,0 +1,22 @@
+# Osobní data, zálohy, klíče a sestavení nikdy do GitHubu
+/dochazka-data.json*
+/zalohy/
+/dist/
+*.exe
+*.apk
+*.jks
+*.keystore
+*.p12
+*.pem
+*.secret
+.env
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/build/
+__pycache__/
+
+/tray-atlas.bin
+/icon_windows_amd64.syso
+/Dochazka.html
+/android/app/src/main/assets/index.html
