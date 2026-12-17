@@ -1,4 +1,4 @@
-/** Docházka 2.1 – vložte do Apps Scriptu připojeného k tabulce. */
+/** Docházka 2.2 – vložte do Apps Scriptu připojeného k tabulce. */
 const TAB = 'Dochazka_sync';
 const HEADER = ['Datum','Revize','Smazáno','Data JSON (neměnit)','Stav','Intervaly','Poznámka'];
 function setup() {
@@ -24,6 +24,7 @@ function doGet(){return out_({ok:false,error:'Použijte aplikaci a autentizovan�
 function valid_(d){
   if(d===null)return true;
   if(!d||!Array.isArray(d.intervals)||d.intervals.length>48||!['work','vacation','sick','comp','unpaid','other','doctor','trip','training','home'].includes(d.status)||typeof d.note!=='string'||d.note.length>2000||!(d.lunch===null||Number.isInteger(d.lunch)&&d.lunch>=0&&d.lunch<=1440)||!(d.credit===null||Number.isInteger(d.credit)&&d.credit>=0&&d.credit<=1440)||!(d.target===null||Number.isInteger(d.target)&&d.target>=0&&d.target<=1440))return false;
+  for(const k of ['lunchTotal','extraBreak'])if(d[k]!=null&&(!Number.isInteger(d[k])||d[k]<0||d[k]>1440))return false;
   let prev=-1;for(let i=0;i<d.intervals.length;i++){let x=d.intervals[i];if(!x||!Number.isInteger(x.start)||x.start<0||x.start>=1440||x.start<prev||!(x.end===null&&i===d.intervals.length-1||Number.isInteger(x.end)&&x.end>x.start&&x.end<=1440))return false;prev=x.end===null?1440:x.end;}return true;
 }
 function dateOK_(s){if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;let d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
@@ -34,7 +35,18 @@ function doPost(e){
   try{
     const p=JSON.parse(e.postData.contents); const secret=PropertiesService.getScriptProperties().getProperty('SYNC_TOKEN');
     if(!secret||typeof p.token!=='string'||p.token!==secret)return out_({ok:false,error:'Neplatný synchronizační klíč.'});
-    if(p.action==='ping'){sheet_();return out_({ok:true,version:'2.1.0'});}
+    if(p.action==='ping'){sheet_();return out_({ok:true,version:'2.2.0'});}
+    if(p.action==='rules'){
+      lock=LockService.getScriptLock();lock.waitLock(25000);
+      const props=PropertiesService.getScriptProperties(),stored=props.getProperty('ATTENDANCE_RULES_V22');
+      let old=stored?JSON.parse(stored):null;
+      if(p.settings===undefined)return out_({ok:true,settings:old});
+      if(!p.settings||!Number.isInteger(p.settings.rev)||p.settings.rev<0||!validRules_(p.settings.rules))return out_({ok:false,error:'Neplatná pracovní pravidla.'});
+      if(p.settings.rev!==(old?old.rev:0))return out_({ok:true,conflict:true,settings:old});
+      const next={rev:p.settings.rev+1,rules:p.settings.rules};const json=JSON.stringify(next);
+      if(Utilities.newBlob(json).getBytes().length>8000)return out_({ok:false,error:'Pravidla jsou příliš velká.'});
+      props.setProperty('ATTENDANCE_RULES_V22',json);return out_({ok:true,settings:next});
+    }
     if(p.action!=='sync'||!Array.isArray(p.changes)||p.changes.length>1000)return out_({ok:false,error:'Neplatný požadavek.'});
     const seen=new Set();for(const c of p.changes){if(!dateOK_(c.date)||!Number.isInteger(c.rev)||c.rev<0||!valid_(c.day)||seen.has(c.date))throw new Error('Neplatný záznam.');seen.add(c.date);}
     lock=LockService.getScriptLock();lock.waitLock(25000);const sh=sheet_();const n=sh.getLastRow(); const map=new Map();
@@ -51,4 +63,16 @@ function doPost(e){
     if(inserts.length){const end=n+inserts.length;if(end>sh.getMaxRows())sh.insertRowsAfter(sh.getMaxRows(),end-sh.getMaxRows());sh.getRange(n+1,1,inserts.length,HEADER.length).setValues(inserts);}
     SpreadsheetApp.flush();return out_({ok:true,accepted,conflicts,records:Array.from(map.values()).map(({date,rev,day})=>({date,rev,day}))});
   }catch(err){return out_({ok:false,error:String(err.message||err)});}finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+
+function validRules_(r){
+ const keys=['work','lunch','threshold','weekdays','holidays','start','daily','round','carry','arrivalOffset','departureOffset','vacationHours','vacationEntitlements','vacationOpening','vacationOpeningYear'];
+ if(!r||Array.isArray(r)||typeof r!=='object'||Object.keys(r).some(k=>!keys.includes(k)))return false;
+ const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
+ if(!int(r.work,1,1440)||!int(r.lunch,0,240)||!int(r.threshold,0,1440)||!dateOK_(r.start)||!Array.isArray(r.weekdays)||!r.weekdays.length||r.weekdays.length>7||new Set(r.weekdays).size!==r.weekdays.length||r.weekdays.some(x=>!int(x,0,6))||typeof r.holidays!=='boolean'||typeof r.carry!=='boolean'||![0,5,10,15].includes(r.round)||!int(r.arrivalOffset,-120,120)||!int(r.departureOffset,-120,120)||typeof r.vacationHours!=='number'||!Number.isFinite(r.vacationHours)||r.vacationHours<0||r.vacationHours>24000)return false;
+ if(r.daily!=null&&(!Array.isArray(r.daily)||r.daily.length!==7||r.daily.some(n=>n!==null&&!int(n,0,1440))))return false;
+ if(r.vacationOpening!==undefined&&!int(r.vacationOpening,0,1440000))return false;
+ if(r.vacationOpeningYear!==undefined&&!int(r.vacationOpeningYear,1900,2200))return false;
+ if(r.vacationEntitlements!==undefined&&(!r.vacationEntitlements||Array.isArray(r.vacationEntitlements)||typeof r.vacationEntitlements!=='object'||Object.entries(r.vacationEntitlements).some(([k,v])=>!/^\d{4}$/.test(k)||!int(v,0,1440000))))return false;
+ return true;
 }
