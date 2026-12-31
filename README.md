@@ -1,4 +1,4 @@
-# Docházka 2.2.0
+# Docházka 2.2.1
 
 Osobní evidence pracovní docházky pro Windows, Android a web.
 
@@ -46,7 +46,15 @@ Přímou synchronizaci s GAS může blokovat CORS nebo firemní zásady prohlí�
 
 ## Android
 
-Projekt `android/` vyžaduje JDK 17, Android SDK 35 a Gradle 8.9. Verze min. Android 8 (API 26). V Android Studio otevři složku `android`, nebo použij GitHub Actions podle návodu níže. Součástí projektu jsou widgety 2×2, 4×2 a 4×4. Přidání: dlouze podrž plochu telefonu → Widgety → Docházka → vybrat velikost. Tlačítka widgetu otevírají aplikaci a předávají akci; PIN je respektován. Widget se po změně v aplikaci aktualizuje okamžitě a mimo otevřenou aplikaci používá poslední místní stav a přepočítává jej při systémovém obnovení, obvykle nejdříve po 30 minutách. Nový den nebo změna na jiném zařízení vyžaduje otevření aplikace / synchronizaci. Oznámení a detekce Wi-Fi fungují při běhu aplikace, ne jako nepřetržitý Android foreground service. Android může vyžadovat povolení oznámení, přesné polohy a zapnuté služby polohy kvůli SSID. Prohlížeče název sítě neposkytují.
+Projekt `android/` vyžaduje JDK 17, Android SDK 35 a Gradle 8.9. Verze min. Android 8 (API 26). V Android Studio otevři složku `android`, nebo použij GitHub Actions podle návodu níže. Součástí projektu jsou widgety 2×2, 4×2 a 4×4. Přidání: dlouze podrž plochu telefonu → Widgety → Docházka → vybrat velikost.
+
+- Po instalaci otevři Docházku a nastav pravidla. Pak tlačítka **Příchod** a **Odchod** ukládají do místní evidence na pozadí. Klepnutím na plochu mimo tlačítko otevřeš přehled. Se zapnutým PINem je nutné otevřít a odemknout aplikaci.
+- Zápis potvrzuje krátká zpráva s časem po korekci. Zkontroluj také změnu tlačítka. Při chybě zápisu, rozpracované úpravě nebo konfliktu zkontroluj záznam v aplikaci. Poslední zápis můžeš vrátit.
+- **Odchod** u směny otevřené včera současně potvrzuje rozdělení přes půlnoc. Starší neuzavřené směny oprav ručně. Po změně dne jsou včerejší hodnoty skryté až do nového zápisu nebo obnovení z aplikace.
+- Widget se po zápisu přepočítá. Mezi zápisy jej obnovuje Android, obvykle nejdříve po 30 minutách. Pokud aplikace neběžela, automatická synchronizace s Google Sheets proběhne při příštím spuštění se zapnutou synchronizací a připojením k síti.
+- Rozložení se přizpůsobuje dostupnému prostoru. V nejmenší velikosti se zobrazuje stav, odpracovaný čas, ukazatel fondu a tlačítko. Roztažením zobrazíš další údaje.
+
+Oznámení a detekce Wi-Fi fungují při běhu aplikace, ne jako nepřetržitý Android foreground service. Android může vyžadovat povolení oznámení, přesné polohy a zapnuté služby polohy kvůli SSID. Prohlížeče název sítě neposkytují.
 
 Původní technické Android applicationId a lokální WebView origin zůstávají kvůli případné migraci existující instalace. Uživatelský název a logo jsou nové. Podpis APK musí zůstat stejný pro aktualizace bez odinstalace.
 

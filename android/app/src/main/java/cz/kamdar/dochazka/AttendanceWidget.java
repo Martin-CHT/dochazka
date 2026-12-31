@@ -7,8 +7,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
-import java.time.LocalDate;
-import java.time.LocalTime;
+import android.os.Bundle;
+import android.util.SizeF;
+import android.view.View;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 public class AttendanceWidget extends AppWidgetProvider {
     protected int layout(){return R.layout.widget_small;}
@@ -16,11 +20,134 @@ public class AttendanceWidget extends AppWidgetProvider {
     static String sign(int n){return (n<0?"−":n>0?"+":"")+hm(n);}
     static int work(JSONObject j,int raw){int meal=j.isNull("customLunch")?j.optInt("lunch",30):j.optInt("customLunch");int deduction=(!j.isNull("customLunch")||raw>j.optInt("threshold",360))?Math.min(raw,Math.max(0,meal-j.optInt("inGap"))):0;int w=Math.max(0,raw-deduction-j.optInt("extraBreak")),step=j.optInt("round");return step==5||step==10||step==15?(int)Math.round((double)w/step)*step:w;}
     static int credit(JSONObject j,int work){if(!j.isNull("explicitCredit"))return j.optInt("explicitCredit");String status=j.optString("status");return java.util.Arrays.asList("vacation","sick","comp","doctor","trip","training","home").contains(status)?Math.max(0,j.optInt("fund")-work):0;}
-    static String finish(JSONObject j,int raw,int n,int goal){for(int t=n;t<=1440;t++){int w=work(j,raw+t-n);if(w+credit(j,w)>=goal)return hm(t);}return "Další den";}
-    static synchronized String token(Context c){android.content.SharedPreferences p=c.getSharedPreferences("dochazka-widget",0);String t=p.getString("actionToken",null);if(t==null){t=java.util.UUID.randomUUID().toString()+java.util.UUID.randomUUID().toString();p.edit().putString("actionToken",t).commit();}return t;}
-    static String actionFromIntent(Context c,Intent i){if(i==null||!token(c).equals(i.getStringExtra("widgetToken")))return null;String a=i.getStringExtra("action");return "arrival".equals(a)||"departure".equals(a)?a:null;}
-    static PendingIntent intent(Context c,int id,String action){Intent i=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);if(action!=null)i.putExtra("action",action).putExtra("widgetToken",token(c));return PendingIntent.getActivity(c,id,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
-    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)update(c,m,id,layout());}
-    static void update(Context c,AppWidgetManager m,int id,int layout){RemoteViews v=new RemoteViews(c.getPackageName(),layout);String action=null;v.setOnClickPendingIntent(R.id.widget_root,intent(c,id*2,null));try{JSONObject j=new JSONObject(c.getSharedPreferences("dochazka-widget",0).getString("snapshot","{}"));if(j.optBoolean("locked")){v.setTextViewText(R.id.widget_state,"Uzamčeno");v.setTextViewText(R.id.widget_work,"PIN");v.setTextViewText(R.id.widget_action,"Odemknout");}else if(LocalDate.now().toString().equals(j.optString("date"))){LocalTime t=LocalTime.now();int n=t.getHour()*60+t.getMinute();boolean active=j.optBoolean("active");int raw=j.optInt("raw")+(active?Math.max(0,n-j.optInt("minute")):0),w=work(j,raw),cr=credit(j,w),fund=j.optInt("fund"),bal=w+cr-fund,prior=j.optInt("priorMinutes");v.setTextViewText(R.id.widget_state,active?"Docházka · V práci":"Docházka · Mimo práci");v.setTextViewText(R.id.widget_work,hm(w));v.setTextViewText(R.id.widget_finish,"Odchod: "+(active?finish(j,raw,n,fund):"—"));v.setTextViewText(R.id.widget_balance,"Saldo: "+sign(prior+bal));v.setTextViewText(R.id.widget_details,"Zbývá: "+hm(Math.max(0,-bal))+" · Denní saldo "+sign(bal)+"\nOdchod při nulovém saldu: "+(active?finish(j,raw,n,Math.max(0,fund-prior)):"—"));v.setProgressBar(R.id.widget_progress,100,fund>0?Math.min(100,(w+cr)*100/fund):0,false);v.setTextViewText(R.id.widget_at,"Aktualizováno "+String.format(Locale.ROOT,"%02d:%02d",t.getHour(),t.getMinute()));action=active?"departure":"arrival";v.setTextViewText(R.id.widget_action,active?"Odchod":"Příchod");}else{v.setTextViewText(R.id.widget_state,"Docházka · obnovit stav");v.setTextViewText(R.id.widget_at,"Otevři aplikaci pro nový den");v.setTextViewText(R.id.widget_action,"Otevřít");}}catch(Exception ignored){}v.setOnClickPendingIntent(R.id.widget_action,intent(c,id*2+1,action));m.updateAppWidget(id,v);}
-    static void refreshAll(Context c){AppWidgetManager m=AppWidgetManager.getInstance(c);for(Class<?> cl:new Class<?>[]{AttendanceWidget.class,AttendanceWidgetMedium.class,AttendanceWidgetLarge.class}){int layout=cl==AttendanceWidget.class?R.layout.widget_small:cl==AttendanceWidgetMedium.class?R.layout.widget_medium:R.layout.widget_large;for(int id:m.getAppWidgetIds(new ComponentName(c,cl)))update(c,m,id,layout);}}
+    static String finish(JSONObject j, int raw, int n, int goal) {
+        int start = Math.max(n, j.optInt("openStart"));
+        for (int t = n; t <= 1440; t++) {
+            int w = work(j, raw + Math.max(0, t - start));
+            if (w + credit(j, w) >= goal) return hm(t);
+        }
+        return "Další den";
+    }
+    private static final String ARRIVE = "cz.kamdar.dochazka.ARRIVAL";
+    private static final String LEAVE = "cz.kamdar.dochazka.DEPARTURE";
+    private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+
+    @Override public void onReceive(Context c, Intent i) {
+        String action = i.getAction();
+        if (ARRIVE.equals(action) || LEAVE.equals(action)) {
+            WidgetPunch.start(c, ARRIVE.equals(action) ? "arrival" : "departure", goAsync());
+        } else {
+            super.onReceive(c, i);
+        }
+    }
+
+    static void publish(Context c, JSONObject state) {
+        String data = state.optBoolean("locked") ? "{\"locked\":true}" : state.toString();
+        c.getSharedPreferences("dochazka-widget", 0).edit().putString("snapshot", data).apply();
+        refreshAll(c);
+    }
+
+    @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
+        for (int id : ids) update(c, manager, id, layout());
+    }
+
+    @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager manager, int id, Bundle options) {
+        update(c, manager, id, layout());
+    }
+
+    static void update(Context c, AppWidgetManager manager, int id, int fallback) {
+        JSONObject state;
+        try {
+            state = new JSONObject(c.getSharedPreferences("dochazka-widget", 0).getString("snapshot", "{}"));
+        } catch (org.json.JSONException e) {
+            state = new JSONObject();
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            Map<SizeF, RemoteViews> sizes = new LinkedHashMap<>();
+            sizes.put(new SizeF(100, 100), views(c, id, R.layout.widget_small, false, state, now));
+            sizes.put(new SizeF(100, 142), views(c, id, R.layout.widget_small, true, state, now));
+            sizes.put(new SizeF(220, 100), views(c, id, R.layout.widget_medium, false, state, now));
+            sizes.put(new SizeF(220, 210), views(c, id, R.layout.widget_large, true, state, now));
+            manager.updateAppWidget(id, new RemoteViews(sizes));
+        } else {
+            Bundle options = manager.getAppWidgetOptions(id);
+            int w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+            int h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+            if (c.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH);
+                h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
+            }
+            int layout = w <= 0 || h <= 0 ? fallback : w < 220 ? R.layout.widget_small
+                    : h >= 210 ? R.layout.widget_large : R.layout.widget_medium;
+            manager.updateAppWidget(id, views(c, id, layout, h >= 142, state, now));
+        }
+    }
+
+    private static RemoteViews views(Context c, int id, int layout, boolean tall, JSONObject j, LocalDateTime now) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), layout);
+        boolean small = layout == R.layout.widget_small, large = layout == R.layout.widget_large;
+        boolean locked = j.optBoolean("locked"), known = j.has("date") && !locked;
+        boolean current = known && now.toLocalDate().toString().equals(j.optString("date"));
+        boolean active = known && (j.optBoolean("active") || !j.isNull("openDate"));
+        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent launch = PendingIntent.getActivity(c, id, open, FLAGS);
+        v.setOnClickPendingIntent(R.id.widget_root, launch);
+        PendingIntent button = launch;
+        if (known) {
+            Intent punch = new Intent(c, AttendanceWidget.class).setAction(active ? LEAVE : ARRIVE);
+            button = PendingIntent.getBroadcast(c, id, punch, FLAGS);
+        }
+        v.setOnClickPendingIntent(R.id.widget_action, button);
+        v.setTextViewText(R.id.widget_action, locked ? "Odemknout" : !known ? "Otevřít" : active ? "Odchod" : "Příchod");
+        v.setInt(R.id.widget_action, "setBackgroundResource", active ? R.drawable.widget_leave : R.drawable.widget_arrive);
+        String status = locked ? "Uzamčeno" : !known ? "Docházka" : active ? "V práci" : "Mimo práci";
+        v.setTextViewText(R.id.widget_state, status);
+        if (small) v.setViewVisibility(R.id.widget_info, tall && current ? View.VISIBLE : View.GONE);
+        if (!current) {
+            v.setTextViewText(R.id.widget_work, locked ? "PIN" : "—");
+            v.setContentDescription(R.id.widget_work, status);
+            v.setTextViewText(R.id.widget_finish, known ? "Nový den" : "");
+            v.setTextViewText(R.id.widget_balance, "");
+            v.setProgressBar(R.id.widget_progress, 100, 0, false);
+            if (large) {
+                v.setTextViewText(R.id.widget_at, "");
+                v.setTextViewText(R.id.widget_details, "");
+                v.setTextViewText(R.id.widget_zero, "");
+                v.setTextViewText(R.id.widget_daily, "");
+            }
+            return v;
+        }
+        int n = now.getHour() * 60 + now.getMinute();
+        boolean todayActive = j.optBoolean("active");
+        int start = Math.max(j.optInt("minute"), j.optInt("openStart"));
+        int raw = j.optInt("raw") + (todayActive ? Math.max(0, n - start) : 0);
+        int w = work(j, raw), cr = credit(j, w), fund = j.optInt("fund");
+        int bal = w + cr - fund, prior = j.optInt("priorMinutes");
+        String remaining = hm(Math.max(0, -bal));
+        String end = todayActive ? "Odchod " + finish(j, raw, n, fund) : "Zbývá " + remaining;
+        v.setTextViewText(R.id.widget_work, hm(w));
+        v.setContentDescription(R.id.widget_work, "Odpracováno " + hm(w));
+        v.setTextViewText(R.id.widget_finish, large && !todayActive ? "Fond " + hm(fund) : end);
+        v.setTextViewText(R.id.widget_balance, "Saldo " + sign(prior + bal));
+        v.setProgressBar(R.id.widget_progress, 100, fund > 0 ? Math.min(100, (w + cr) * 100 / fund) : 0, false);
+        if (large) {
+            v.setTextViewText(R.id.widget_details, "Zbývá " + remaining);
+            v.setTextViewText(R.id.widget_daily, "Dnes " + sign(bal));
+            v.setTextViewText(R.id.widget_zero, "Odchod při nulovém saldu  " +
+                    (todayActive ? finish(j, raw, n, Math.max(0, fund - prior)) : "—"));
+            v.setTextViewText(R.id.widget_at, "Stav v " + hm(n));
+        }
+        return v;
+    }
+
+    static void refreshAll(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (Class<?> cl : new Class<?>[]{AttendanceWidget.class, AttendanceWidgetMedium.class, AttendanceWidgetLarge.class}) {
+            int layout = cl == AttendanceWidget.class ? R.layout.widget_small :
+                    cl == AttendanceWidgetMedium.class ? R.layout.widget_medium : R.layout.widget_large;
+            for (int id : m.getAppWidgetIds(new ComponentName(c, cl))) update(c, m, id, layout);
+        }
+    }
 }

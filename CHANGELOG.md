@@ -1,3 +1,9 @@
+# Docházka 2.2.1 – Android
+
+- Příchod a odchod z widgetu se zapisují bez otevření hlavního okna. Zůstává historie, vrácení akce, časové korekce i ochrana PINem.
+- Tři rozložení podle velikosti, větší tlačítka a přepočet všech widgetů po zápisu.
+- Offline zápis se při příští synchronizaci přenese do Google Sheets. Nasazení GAS se nemění.
+
 # Docházka 2.2.0 – integrační testovací verze
 
 - Tichá neblokující synchronizace se základními revizemi, sloučením různých polí, diagnostikou a volitelnými společnými pravidly.

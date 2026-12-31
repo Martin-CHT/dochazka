@@ -16,11 +16,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
 public class MainActivity extends Activity {
-    private static final String ORIGIN="https://kamdar-dochazka.local/";
+    static final String ORIGIN="https://kamdar-dochazka.local/";
     private static final int EXPORT=41, IMPORT=42, LIMIT=16*1024*1024;
     private WebView web;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private String pendingExport; private byte[] pendingBytes; private String pendingAction; private boolean pageReady;
+    private String pendingExport; private byte[] pendingBytes;
     static String read(InputStream input,int limit) throws IOException {
         try (InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1) { if(out.size()+n>limit)throw new IOException("Soubor je příliš velký.");out.write(buf,0,n); }
@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override public void onCreate(Bundle saved) {
-        super.onCreate(saved); pendingAction=AttendanceWidget.actionFromIntent(this,getIntent());
+        super.onCreate(saved);
         web=new WebView(this);
         web.setBackgroundColor(Color.rgb(241,244,248));
         web.setOnApplyWindowInsetsListener((v,insets)->{
@@ -36,26 +36,29 @@ public class MainActivity extends Activity {
             return insets;
         });
         setContentView(web); web.requestApplyInsets();
+        configurePage(web,this,ORIGIN+"index.html",null);
+        web.setWebChromeClient(new WebChromeClient());web.addJavascriptInterface(new Bridge(),"DochazkaNative");
+        WidgetPunch.attach(web);
+    }
+    static void configurePage(WebView web,android.content.Context context,String page,Runnable loaded){
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView w,String url){pageReady=true;dispatchAction();}
+            @Override public void onPageFinished(WebView w,String url){
+                if(loaded!=null && page.equals(url))loaded.run();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){return true;}
             @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
                 String url=req.getUrl().toString();
-                if(url.equals(ORIGIN)||url.equals(ORIGIN+"index.html")){try{return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));}catch(IOException ignored){}}
+                if(url.equals(page)){try{return new WebResourceResponse("text/html","UTF-8",context.getAssets().open("index.html"));}catch(IOException ignored){}}
                 return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
             }
         });
-        web.setWebChromeClient(new WebChromeClient());web.addJavascriptInterface(new Bridge(),"DochazkaNative");
-        web.loadUrl(ORIGIN+"index.html");
     }
-    private void dispatchAction(){if(pageReady&&pendingAction!=null){String a=pendingAction;pendingAction=null;js("if(window.dochazkaCommand)window.dochazkaCommand("+JSONObject.quote(a)+");else setTimeout(function(){if(window.dochazkaCommand)window.dochazkaCommand("+JSONObject.quote(a)+")},1000)");}}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);pendingAction=AttendanceWidget.actionFromIntent(this,i);dispatchAction();}
     private void js(String code){runOnUiThread(()->{if(!isFinishing()&&web!=null)web.evaluateJavascript(code,null);});}
     private void toast(String message){runOnUiThread(()->Toast.makeText(this,message,Toast.LENGTH_LONG).show());}
     public final class Bridge {
-        @JavascriptInterface public void widgetState(String data){try{if(data.length()>16000)return;new JSONObject(data);getSharedPreferences("dochazka-widget",0).edit().putString("snapshot",data).apply();AttendanceWidget.refreshAll(MainActivity.this);}catch(Exception ignored){}}
+        @JavascriptInterface public void widgetState(String data){try{if(data.length()>16000)return;AttendanceWidget.publish(MainActivity.this,new JSONObject(data));}catch(Exception ignored){}}
         @JavascriptInterface public void permissions(){runOnUiThread(()->{java.util.ArrayList<String> p=new java.util.ArrayList<>();p.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);p.add(android.Manifest.permission.ACCESS_FINE_LOCATION);if(android.os.Build.VERSION.SDK_INT>=33)p.add(android.Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),51);});}
         @JavascriptInterface public String wifi(){try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);android.net.Network nw=cm.getActiveNetwork();android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(nw);if(cap==null||!cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))return "";android.net.wifi.WifiManager wm=(android.net.wifi.WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);String s=wm.getConnectionInfo().getSSID();if(s==null||s.equals("<unknown ssid>"))return "?";return s.startsWith("\"")&&s.endsWith("\"")?s.substring(1,s.length()-1):s;}catch(Exception e){return "?";}}
         @JavascriptInterface public void notify(String text){runOnUiThread(()->{try{android.app.NotificationManager nm=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);nm.createNotificationChannel(new android.app.NotificationChannel("attendance","Docházka",android.app.NotificationManager.IMPORTANCE_DEFAULT));android.app.PendingIntent p=android.app.PendingIntent.getActivity(MainActivity.this,9,new Intent(MainActivity.this,MainActivity.class),android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);nm.notify(text.hashCode(),new android.app.Notification.Builder(MainActivity.this,"attendance").setSmallIcon(R.drawable.ic_app).setContentTitle("Docházka").setContentText(text).setContentIntent(p).setAutoCancel(true).build());}catch(Exception e){toast(text);}});}
@@ -134,5 +137,5 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==EXPORT){String text=pendingExport;byte[] bytes=pendingBytes;pendingExport=null;pendingBytes=null;if(result==RESULT_OK&&data!=null&&(text!=null||bytes!=null)){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes!=null?bytes:text.getBytes(StandardCharsets.UTF_8));toast("Soubor uložen.");}catch(Exception e){toast("Export selhal.");}}}else if(request==IMPORT&&result==RESULT_OK&&data!=null){worker.execute(()->{try{String t=read(getContentResolver().openInputStream(data.getData()),LIMIT);js("window.dochazkaNativeImport("+JSONObject.quote(t)+")");}catch(Exception e){toast("Import selhal: "+e.getMessage());}});}}
     @Override protected void onPause(){if(web!=null){web.evaluateJavascript("if(typeof flushEditor==='function')flushEditor()",null);web.onPause();}super.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null){web.onResume();js("if(typeof autoSync==='function')autoSync()");}}
-    @Override protected void onDestroy(){worker.shutdownNow();if(web!=null){web.removeJavascriptInterface("DochazkaNative");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){worker.shutdownNow();if(web!=null){WidgetPunch.detach(web);web.removeJavascriptInterface("DochazkaNative");web.destroy();web=null;}super.onDestroy();}
 }

@@ -30,6 +30,7 @@ jobs:
           node tests-ui.js
           node tests-v21.js
           node tests-v22.js
+          node tests-widget.js
           python make_icon.py
           python make_html.py
       - name: Windows x64
@@ -112,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v2.2.0-test.$GITHUB_RUN_NUMBER"; fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v2.2.1-test.$GITHUB_RUN_NUMBER"; fi
           (cd dist && sha256sum Dochazka.exe *.apk Dochazka.html Code.gs > SHA256SUMS.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
