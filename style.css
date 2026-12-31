@@ -54,3 +54,11 @@ summary{cursor:pointer;font-weight:650;color:var(--ink);padding:5px 0}
   #stats .tablewrap{max-height:none;overflow-x:auto}
 }
 @media print{.planning22,.mobileNav,#pastToggle,#bulkSelect,.mobileEdit{display:none!important}.tablepanel tr[data-date]{display:table-row!important}.tablepanel td{display:table-cell!important}}
+
+#restoreReview{max-width:min(36rem,94vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px}
+#restoreReview::backdrop{background:#10203699}
+#restoreDiff,#periodList{white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;font:inherit}
+#trend24{overflow-x:auto}#trend24 svg{display:block;width:100%;min-width:520px;max-height:285px}
+#trend24 text{font:12px system-ui;fill:currentColor}#dayIssues{display:flex;flex-wrap:wrap;gap:6px;max-height:240px;overflow:auto}
+#balanceGoal{width:7rem}#recommendedTime{color:var(--accent)}
+@media(max-width:700px){.monthnav{flex-wrap:wrap}#monthLock{flex-basis:100%}}

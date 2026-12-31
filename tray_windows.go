@@ -122,6 +122,7 @@ type dayWin struct {
 	Lunch, Credit, Target, LunchTotal, ExtraBreak *int
 }
 type rulesWin struct {
+	Periods []struct {Until string; Values *rulesWin}
 	Work, Lunch, Threshold, Round       int
 	Weekdays                            []int
 	Daily                               []*int
@@ -139,13 +140,29 @@ type dataWin struct {
 	Records map[string]struct{ Day *dayWin }
 }
 
+var cachedFile os.FileInfo
+var cachedWin dataWin
+var cachedRevision uint64
+var previousMinute string
 func getState() dataWin {
-	mu.Lock()
-	defer mu.Unlock()
-	var d dataWin
-	b, _ := os.ReadFile(dataFile)
-	_ = json.Unmarshal(b, &d)
-	return d
+    mu.Lock()
+    defer mu.Unlock()
+    info,err:=os.Stat(dataFile)
+    if err!=nil { cachedFile=nil;return dataWin{} }
+    if cachedFile!=nil&&cachedRevision==stateRevision&&info.ModTime().Equal(cachedFile.ModTime())&&info.Size()==cachedFile.Size(){return cachedWin}
+    var d dataWin
+    b,err:=os.ReadFile(dataFile)
+    if err!=nil||json.Unmarshal(b,&d)!=nil{return dataWin{}}
+    cachedWin=d;cachedFile=info;cachedRevision=stateRevision;previousMinute=""
+    return d
+}
+func periodWin(s string,r rulesWin) rulesWin{
+    for _,p:=range r.Periods{
+        if s<p.Until&&p.Values!=nil{
+            v:=*p.Values;v.Start=r.Start;return v
+        }
+    }
+    return r
 }
 func minW(a, b int) int {
 	if a < b {
@@ -181,6 +198,7 @@ func holidayWin(d time.Time) bool {
 }
 func calcWin(date time.Time, d *dayWin, r rulesWin, n int, cur bool) (fund, work, credit int, open bool) {
 	s := date.Format("2006-01-02")
+	r=periodWin(s,r)
 	if d != nil && d.Target != nil {
 		fund = *d.Target
 	} else if s >= r.Start && !(r.Holidays && holidayWin(date)) {
@@ -372,7 +390,10 @@ func updateWindow(f, w, c, prior int, o bool, finish, zero string, r rulesWin) {
 	setWidgetText(pinH, map[bool]string{true: "Uvolnit", false: "Připnout"}[widgetPinned])
 }
 func refreshTray() {
-	d := getState()
+    d := getState()
+    key:=time.Now().Format("200601021504")
+    if key==previousMinute{return}
+    previousMinute=key
 	themeWidget(d.Rules)
 	layoutWidget22(d.Rules)
 	if d.Rules.Work == 0 {
@@ -432,6 +453,7 @@ func refreshTray() {
 	}
 	call(user32, "SendMessageW", progressH, 0x402, uintptr(percentage), 0)
 	updateWindow(f, w, c, prior, o, finish, zero,d.Rules)
+	if !o&&openDateWin(d,s)!=""{setWidgetText(punchH,"Odchod");setWidgetText(titleH,"Docházka · otevřená směna")}
 	status := "Mimo práci"
 	if o {
 		status = "V práci"
@@ -456,7 +478,9 @@ func showTray() {
 	}
 	var r rect
 	call(user32, "SystemParametersInfoW", 48, 0, uintptr(unsafe.Pointer(&r)), 0)
-	call(user32, "SetWindowPos", trayH, 0, uintptr(r.R-384), uintptr(r.B-376), 364, 356, 0x0040)
+	var bounds rect
+    call(user32,"GetWindowRect",trayH,uintptr(unsafe.Pointer(&bounds)))
+    call(user32, "SetWindowPos", trayH, 0, uintptr(r.R-20-(bounds.R-bounds.L)), uintptr(r.B-20-(bounds.B-bounds.T)), 0, 0, 0x0041)
 	call(user32, "ShowWindow", trayH, 5)
 	call(user32, "SetForegroundWindow", trayH)
 }
@@ -468,6 +492,15 @@ func showDesktopWidget() {
 	call(user32, "SetForegroundWindow", trayH)
 	setWidgetText(pinH, "Uvolnit")
 }
+func openDateWin(d dataWin,s string)string{
+    latest:=""
+    for k,item:=range d.Records{
+        if k>s||k<=latest||item.Day==nil{continue}
+        a:=item.Day.Intervals
+        if len(a)>0&&a[len(a)-1].End==nil{latest=k}
+    }
+    return latest
+}
 func trayPunch() {
 	d := getState()
 	if len(d.Rules.Pin) > 0 && string(d.Rules.Pin) != "null" {
@@ -475,9 +508,8 @@ func trayPunch() {
 		return
 	}
 	s := time.Now().Format("2006-01-02")
-	day := d.Records[s].Day
 	action := "arrival"
-	if day != nil && len(day.Intervals) > 0 && day.Intervals[len(day.Intervals)-1].End == nil {
+	if openDateWin(d,s)!="" {
 		action = "departure"
 	}
 	queueCommand(action, appURL)
@@ -537,6 +569,7 @@ func handleCommand(id uintptr) {
 	case 7:
 		if widgetPinned {
 			widgetPinned = false
+			previousMinute=""
 			call(user32, "SetWindowPos", trayH, ^uintptr(1), 0, 0, 0, 0, 0x0001|0x0002)
 			setWidgetText(pinH, "Připnout")
 		} else {
@@ -640,7 +673,7 @@ func hotkey(id int, s string) {
 		}
 	}
 	if v != 0 {
-		call(user32, "RegisterHotKey", trayH, uintptr(id), mod, v)
+		if call(user32, "RegisterHotKey", trayH, uintptr(id), mod|0x4000, v)==0{fatal("Zkratku "+s+" nelze registrovat. Zkontrolujte obsazení a Nastavení.")}
 	}
 }
 func desktop(u string) {
@@ -712,7 +745,7 @@ func desktop(u string) {
 		call(user32, "TranslateMessage", uintptr(unsafe.Pointer(&m)))
 		call(user32, "DispatchMessageW", uintptr(unsafe.Pointer(&m)))
 	}
-	os.Exit(0)
+	exitApp()
 }
 
 func openNativeWidget() {

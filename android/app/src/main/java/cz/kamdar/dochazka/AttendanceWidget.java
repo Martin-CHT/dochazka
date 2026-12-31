@@ -34,17 +34,25 @@ public class AttendanceWidget extends AppWidgetProvider {
 
     @Override public void onReceive(Context c, Intent i) {
         String action = i.getAction();
-        if (ARRIVE.equals(action) || LEAVE.equals(action)) {
-            WidgetPunch.start(c, ARRIVE.equals(action) ? "arrival" : "departure", goAsync());
-        } else {
-            super.onReceive(c, i);
-        }
+        String command = ARRIVE.equals(action) ? "arrival" : LEAVE.equals(action) ? "departure"
+                : "pause".equals(action) || "resume".equals(action) || "undo".equals(action) ? action : null;
+        if (command == null) super.onReceive(c, i);
+        else WidgetPunch.start(c, command, i.getDataString() == null ? "" : i.getDataString(), goAsync());
     }
 
     static void publish(Context c, JSONObject state) {
+        AttendanceSyncJob.schedule(c,state.optBoolean("auto"),state.optInt("unsent")>0);
         String data = state.optBoolean("locked") ? "{\"locked\":true}" : state.toString();
         c.getSharedPreferences("dochazka-widget", 0).edit().putString("snapshot", data).apply();
         refreshAll(c);
+    }
+
+    private static void option(RemoteViews v,Context c,int id,int view,String command,String data,boolean enabled) {
+        v.setViewVisibility(view,enabled?View.VISIBLE:View.GONE);
+        if (!enabled) return;
+        Intent intent = new Intent(c,AttendanceWidget.class).setAction(command);
+        if (!data.isEmpty()) intent.setData(android.net.Uri.parse(data));
+        v.setOnClickPendingIntent(view,PendingIntent.getBroadcast(c,id,intent,FLAGS));
     }
 
     @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
@@ -102,9 +110,33 @@ public class AttendanceWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_action, button);
         v.setTextViewText(R.id.widget_action, locked ? "Odemknout" : !known ? "Otevřít" : active ? "Odchod" : "Příchod");
         v.setInt(R.id.widget_action, "setBackgroundResource", active ? R.drawable.widget_leave : R.drawable.widget_arrive);
-        String status = locked ? "Uzamčeno" : !known ? "Docházka" : active ? "V práci" : "Mimo práci";
+        boolean light = "light".equals(j.optString("theme")) || ("system".equals(j.optString("theme"))
+                && (c.getResources().getConfiguration().uiMode & 48) == 16);
+        int alpha = Math.max(35,Math.min(100,j.optInt("opacity",100))) * 255 / 100;
+        v.setInt(R.id.widget_root,"setBackgroundColor",(alpha<<24)|(light?0xF1F6FD:0x142338));
+        int ink = light?0xFF142338:0xFFDEEBFC;
+        for(int field:new int[]{R.id.widget_work,R.id.widget_balance,R.id.widget_finish})v.setTextColor(field,ink);
+        v.setTextColor(R.id.widget_state, light?0xFF125B48:0xFF8FDFCA);
+        if (large) for(int field:new int[]{R.id.widget_details,R.id.widget_daily,R.id.widget_zero,R.id.widget_at})v.setTextColor(field,ink);
+        boolean paused = j.optBoolean("onBreak");
+        String status = locked ? "Uzamčeno" : !known ? "Docházka" : active ? "V práci" : paused ? "Přestávka" : "Mimo práci";
+        if (known && j.optInt("unsent")>0) status += " · ↑"+j.optInt("unsent");
         v.setTextViewText(R.id.widget_state, status);
-        if (small) v.setViewVisibility(R.id.widget_info, tall && current ? View.VISIBLE : View.GONE);
+        boolean showEnd=j.optBoolean("showFinish",true), showBalance=j.optBoolean("showBalance",true);
+        v.setViewVisibility(R.id.widget_finish,showEnd?View.VISIBLE:View.GONE);
+        v.setViewVisibility(R.id.widget_balance,showBalance?View.VISIBLE:View.GONE);
+        v.setViewVisibility(R.id.widget_progress,j.optBoolean("showProgress",true)?View.VISIBLE:View.GONE);
+        if (small) v.setViewVisibility(R.id.widget_info, tall && current && (showEnd||showBalance) ? View.VISIBLE : View.GONE);
+        else {
+            if(!large) v.setViewVisibility(R.id.widget_metrics,showEnd||showBalance?View.VISIBLE:View.GONE);
+            boolean more=known&&j.optBoolean("showActions",true);
+            option(v,c,id,R.id.widget_pause,paused?"resume":"pause","",more&&(active||paused));
+            v.setTextViewText(R.id.widget_pause, paused?"Návrat":"Přestávka");
+            String undo=j.optString("undoId","");
+            option(v,c,id,R.id.widget_undo,"undo",undo,more&&!undo.isEmpty());
+            if(large)for(int field:new int[]{R.id.widget_daily,R.id.widget_details,R.id.widget_zero})
+                v.setViewVisibility(field,j.optBoolean("showDetails",true)?View.VISIBLE:View.GONE);
+        }
         if (!current) {
             v.setTextViewText(R.id.widget_work, locked ? "PIN" : "—");
             v.setContentDescription(R.id.widget_work, status);

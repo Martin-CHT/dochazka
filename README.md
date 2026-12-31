@@ -1,4 +1,34 @@
-# Docházka 2.2.1
+# Docházka 2.4.0
+
+## Přechod z 2.2
+
+1. Na každém zařízení exportuj JSON a dokonči rozpracované úpravy. Poznamenej si adresu služby a místo, kde máš uložený párovací kód. Přenosná záloha kód neobsahuje.
+2. Pokud používáš Google Sheets, udělej kopii tabulky. Zkontroluj, že sloupec H listu Dochazka_sync je volný. V editoru Apps Script nahraď Code.gs a aktualizuj **stávající** nasazení přes Spravovat nasazení → Upravit → Nová verze. URL a párovací kód zůstanou stejné. Sloupec H je od této verze vyhrazen pro pořadí změn. Neupravuj ručně datové řádky, změny prováděj z klienta.
+3. Aktualizuj klienty na všech zařízeních. Starší GAS vrací celý seznam a nepodporuje sdílení historie pravidel. Při prvním přenosu nová služba odešle vše, potom změny, potvrzené dny a konflikty. Nová služba stále obslouží staršího klienta v režimu plného přenosu. Automatická synchronizace opakuje neúspěšné přenosy s rostoucí prodlevou.
+4. Windows aktualizuj přepsáním ukončeného EXE ve stejné složce. Od verze 2.4 se další stažená a ověřená aktualizace při řádném ukončení pokusí vyměnit EXE a zachová předchozí verzi. Pokud systém výměnu odmítne, zůstane připravený Dochazka-next.exe.
+5. Na Androidu po instalaci otevři aplikaci a zapni automatickou synchronizaci. Při odlišném podpisu původní aplikaci neodinstalovávej bez ověřené zálohy. Pokud launcher zachoval starý widget, odeber ho a přidej znovu.
+
+## Každodenní práce
+
+- Na větším widgetu Androidu **Přestávka** ukončí aktuální interval bez časové korekce. **Návrat** otevře další bez korekce. Mezera se zohlední při odpočtu oběda. **Vrátit** je dostupné pro poslední nezměněný zápis z widgetu. Značka ↑ udává počet neodeslaných nebo konfliktních dnů. V nastavení vybereš zobrazené údaje, motiv a neprůhlednost pozadí.
+- Zápis zůstává místní, dokud ho Google nepotvrdí. Android plánuje přenos po změně i periodicky s podmínkou připojení. Termín určuje systém podle dostupnosti sítě a omezení baterie. Konflikty vyřeš v editoru.
+- Windows používá při zavřeném okně lokální zápis z ikony a widgetu. S otevřeným oknem předává příkazy postupně. Propojení s Google Sheets zajišťuje otevřená aplikace. Při aktivním PINu je nutné odemknutí.
+- Datum účinnosti u pracovních pravidel odděluje starší fond, rozpis dní, svátky, časové korekce, přestávky a zaokrouhlení. Zpětná změna nahradí období od vybraného dne. **Uzavřít měsíc** chrání záznamy místně na daném zařízení. Odlišný cloudový záznam se zobrazí jako konflikt.
+- V přehledu zadej cílové měsíční saldo po dnešku, například +2:30. Doporučení počítá s nastavenou korekcí odchodu. Roční statistiky zobrazují vývoj salda, kladné denní rozdíly, kontrolu neuzavřených dnů a předpokládaný převod dovolené po odečtení plánovaných dnů. Excel má záhlaví, filtr a barevné rozlišení svátků, absencí a víkendů.
+- Při selhání zápisu se klient vrací k poslednímu potvrzenému stavu. Při nečitelných datech nabídne dostupnou platnou zálohu, poškozený obsah uchová odděleně a vypne automatické odesílání do kontroly dat. Před obnovou JSON zobrazí seznam přidaných, upravených a mazaných dnů.
+
+## Stálý podpis Androidu
+
+Pokud již máš původní soukromý klíč, použij jej v GitHub Secrets. Pro novou podpisovou identitu lze jednorázově spustit [Nastavit-podpis.ps1](Nastavit-podpis.ps1) na Windows s JDK 17 nebo novějším, příkazem keytool v PATH a GitHub CLI přihlášeným přes gh auth login pod účtem Martin-CHT s oprávněním ke správě Secrets a Actions. Nejprve si skript přečti. V PowerShellu v jeho složce spusť `.\Nastavit-podpis.ps1`.
+
+Skript ověří účet, vytvoří nový PKCS12 klíč v profilu uživatele mimo repozitář a vloží čtyři tajné hodnoty do GitHub Actions. Po uložení spustí nové sestavení. Uchovej také samostatnou šifrovanou zálohu klíče mimo počítač. Heslo v souboru DPAPI je svázáno s aktuálním profilem Windows. Nový klíč nenahradí původní podpis starého testovacího APK. Sestavení bez nastaveného klíče zůstává označené Dochazka-test.apk.
+
+## Vývoj
+
+Upravuj soubory v `src/`. Spusť `python build_js.py` pro sestavení `app.js` a poté `python generate_assets.py`, všechny skripty `node tests*.js` jednotlivě, `go test ./...`, `python make_icon.py` a `python make_html.py`. Pro Android zkopíruj výsledné Dochazka.html do android/app/src/main/assets/index.html. GitHub Actions provádí tyto kroky automaticky.
+
+
+## Starší poznámky k vydání 2.2.1
 
 Osobní evidence pracovní docházky pro Windows, Android a web.
 

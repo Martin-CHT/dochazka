@@ -1,3 +1,12 @@
+# Docházka 2.4.0
+
+- Před instalací exportuj JSON. Pokud používáš Sheets, zálohuj tabulku, ponech volný sloupec H a aktualizuj stávající nasazení Code.gs podle README.
+- Ochrana zápisů, náhled obnovy, automatická nabídka zálohy, uzávěrky a účinnost pracovních pravidel.
+- Přenos změn s opakováním, synchronizace Androidu na pozadí, volitelný vzhled a údaje widgetu, přestávky a vrácení zápisu.
+- Windows ukládá i při zavřeném okně, chrání souběžné zápisy a dokončuje další aktualizace při ukončení.
+- Graf salda a přesčasů, plánovaný převod dovolené, doporučení odchodu a formátované výkazy XLSX.
+- Soubor Dochazka-test.apk má testovací podpis. Při neshodě podpisu neruš původní instalaci bez ověřené zálohy.
+
 # Docházka 2.2.1 – Android
 
 - Příchod a odchod z widgetu se zapisují bez otevření hlavního okna. Zůstává historie, vrácení akce, časové korekce i ochrana PINem.

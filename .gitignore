@@ -7,6 +7,15 @@
 *.jks
 *.keystore
 *.p12
+*.dpapi
+/android/app/src/main/res/drawable-nodpi/ic_app.png
+/logo.png
+/logo.ico
+/icon-192.png
+/icon-512.png
+/ikona-prace.ico
+/ikona-volno.ico
+/dochazka-widget-position.json
 *.pem
 *.secret
 .env

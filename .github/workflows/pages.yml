@@ -62,6 +62,7 @@ jobs:
       - run: |
           python -m pip install Pillow
           python generate_assets.py
+          SOURCE_BUILD="${{ github.event.workflow_run.run_number || 0 }}" python build_js.py
       - uses: actions/configure-pages@v5
       - run: |
           mkdir -p public

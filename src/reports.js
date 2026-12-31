@@ -1,0 +1,69 @@
+function download(name,text,type){if(typeof window!=='undefined'&&window.DochazkaNative){window.DochazkaNative.exportFile(name,text,type);return}let u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function exportCSV(){let q=summary(month),esc=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let rows=[['Datum','Příchody / odchody','Mezery mezi intervaly (min)','Další odpočet (min)','Čistá práce (min)','Kredit (min)','Fond (min)','Saldo (min)','Průběžné saldo (min)','Stav','Poznámka']];q.rows.forEach(({s,d,c,future,running})=>rows.push([s,d?.intervals.map(x=>hm(x.start)+'–'+time(x.end)).join(', ')||'',d?c.gap:'',d?c.deduct+c.extra:'',d?c.work:'',d?c.credit:'',c.fund,future?'':c.balance,future?'':running,d?labels[d.status]:holiday(s)||'',d?.note||'']));download('Dochazka-'+month+'.csv','\ufeff'+rows.map(r=>r.map(esc).join(';')).join('\r\n'),'text/csv;charset=utf-8')}
+function renderStats(){let y=Math.min(2200,Math.max(1900,+$('statsYear').value||new Date().getFullYear())),rows=$('annualRows');rows.replaceChildren();let total={fund:0,work:0,credit:0,balance:0,vacation:0,absence:0};for(let i=1;i<=12;i++){let q=summary(y+'-'+pad(i)),vac=q.rows.filter(x=>!x.future&&x.d?.status==='vacation').reduce((n,x)=>n+x.c.credit,0),abs=q.rows.reduce((n,x)=>n+(x.future?0:x.c.credit),0),bal=q.work+q.credit-q.due;for(let [k,v] of Object.entries({fund:q.total,work:q.work,credit:q.credit,balance:bal,vacation:vac,absence:abs}))total[k]+=v;let tr=document.createElement('tr');for(let v of [dt(y+'-'+pad(i)+'-01').toLocaleDateString('cs-CZ',{month:'long'}),hm(q.total),hm(q.work),hm(abs),signed(bal),hm(vac)]){let td=document.createElement('td');td.textContent=v;tr.append(td)}rows.append(tr)}drawAnnual(y);let v=vacation22(y);$('vacBalance').textContent=decimalText(v.remaining/state.rules.work)+' dnů';$('vacUsed').textContent=decimalText(total.vacation/state.rules.work)+' dnů';$('yearTotal').textContent='Fond '+hm(total.fund)+' · práce '+hm(total.work)+' · saldo '+signed(total.balance);renderStats22(y,v);let list=$('historyRows');list.replaceChildren();for(let h of [...state.history].reverse().slice(0,100)){let tr=document.createElement('tr');for(let v of [new Date(h.at).toLocaleString('cs-CZ'),h.date,dayText(h.before),dayText(h.after)]){let td=document.createElement('td');td.textContent=v;tr.append(td)}list.append(tr)}}
+// OOXML bez externích knihoven; ZIP se soubory v režimu STORE.
+function xlsxZip(files){let enc=new TextEncoder(),chunks=[],central=[],offset=0,crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});const crc=b=>{let c=0xffffffff;for(let v of b)c=crcTable[(c^v)&255]^(c>>>8);return(c^0xffffffff)>>>0};for(let [name,value] of Object.entries(files)){let n=enc.encode(name),b=enc.encode(value),c=crc(b),h=new Uint8Array(30+n.length),v=new DataView(h.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint32(14,c,true);v.setUint32(18,b.length,true);v.setUint32(22,b.length,true);v.setUint16(26,n.length,true);h.set(n,30);chunks.push(h,b);let z=new Uint8Array(46+n.length),w=new DataView(z.buffer);w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint32(16,c,true);w.setUint32(20,b.length,true);w.setUint32(24,b.length,true);w.setUint16(28,n.length,true);w.setUint32(42,offset,true);z.set(n,46);central.push(z);offset+=h.length+b.length}let size=central.reduce((a,b)=>a+b.length,0),e=new Uint8Array(22),w=new DataView(e.buffer);w.setUint32(0,0x06054b50,true);w.setUint16(8,central.length,true);w.setUint16(10,central.length,true);w.setUint32(12,size,true);w.setUint32(16,offset,true);let out=new Uint8Array(offset+size+22),pos=0;for(let b of [...chunks,...central,e]){out.set(b,pos);pos+=b.length}return out}
+function sheetStyle(row,index){
+    if(!index)return 1;
+    const date=row[0];
+    if(!validDate(date))return 0;
+    if(holiday(date))return 3;
+    if(Object.entries(labels).some(([k,v])=>k!=='work'&&v===row[8]))return 4;
+    return [0,6].includes(dt(date).getDay())?2:0;
+}
+function sheetStyles(ns){
+    const fills=['17395A','DDE8F6','FFE2BB','D4F1E6'];
+    return '<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'+
+      '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'+
+      fills.map(c=>'<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/><bgColor indexed="64"/></patternFill></fill>').join('')+
+      '</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5">'+
+      [0,1,2,3,4].map(i=>'<xf numFmtId="0" fontId="'+(i===1?1:0)+'" fillId="'+(i?i+1:0)+'" borderId="0" xfId="0" applyFill="1" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>').join('')+
+      '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+}
+function makeXLSX(rows){let esc=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');let xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/package/2006/relationships',office='http://schemas.openxmlformats.org/officeDocument/2006/relationships';return xlsxZip({'[Content_Types].xml':xml+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>','_rels/.rels':xml+`<Relationships xmlns="${rel}"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,'xl/workbook.xml':xml+`<workbook xmlns="${ns}" xmlns:r="${office}"><sheets><sheet name="Docházka" sheetId="1" r:id="rId1"/></sheets></workbook>`,'xl/_rels/workbook.xml.rels':xml+`<Relationships xmlns="${rel}"><Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${office}/styles" Target="styles.xml"/></Relationships>`,'xl/styles.xml':xml+sheetStyles(ns),'xl/worksheets/sheet1.xml':xml+`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="15" customWidth="1"/><col min="2" max="2" width="32" customWidth="1"/><col min="3" max="8" width="16" customWidth="1"/><col min="9" max="9" width="23" customWidth="1"/><col min="10" max="10" width="40" customWidth="1"/></cols><sheetData>`+rows.map((r,i)=>`<row r="${i+1}">`+r.map((v,j)=>typeof v==='number'?`<c s="${sheetStyle(r,i)}" r="${String.fromCharCode(65+j)}${i+1}"><v>${v}</v></c>`:`<c s="${sheetStyle(r,i)}" r="${String.fromCharCode(65+j)}${i+1}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`).join('')+'</row>').join('')+'</sheetData><autoFilter ref="A1:'+String.fromCharCode(64+rows[0].length)+rows.length+'"/></worksheet>'})}
+function exportXLSX(){let q=summary(month),rows=[['Datum','Intervaly','Přestávky (min)','Práce (min)','Kredit (min)','Fond (min)','Saldo (min)','Průběžné saldo (min)','Stav','Poznámka']];q.rows.forEach(({s,d,c,future,running})=>rows.push([s,d?.intervals.map(t=>hm(t.start)+'–'+time(t.end)).join(', ')||'',c.gap+c.deduct+c.extra,c.work,c.credit,c.fund,future?'':c.balance,future?'':running,d?labels[d.status]:holiday(s),d?.note||'']));let b=makeXLSX(rows),name='Dochazka-'+month+'.xlsx',type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';if(window.DochazkaNative?.exportBinary){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.slice(i,i+8192));window.DochazkaNative.exportBinary(name,btoa(s),type)}else{let u=URL.createObjectURL(new Blob([b],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}}
+function vacation22(y,r=state.rules,records=state.records,now=today()){
+let first=Number(r.start.slice(0,4)),openingYear=r.vacationOpeningYear??first;first=Math.min(first,openingYear);let remaining=0,result={carry:0,entitlement:0,used:0,planned:0,remaining:0,unplanned:0};for(let yr=first;yr<=y;yr++){let carry=remaining+(yr===openingYear?(r.vacationOpening??0):0),entitlement=r.vacationEntitlements?.[yr]??Math.round(r.vacationHours*60),used=0,planned=0;for(let [s,v] of Object.entries(records)){if(!s.startsWith(yr+'-')||v.day?.status!=='vacation')continue;let c=calc(s,v.day,r);if(s<=now)used+=c.credit;else planned+=c.credit}remaining=Math.max(0,carry+entitlement-used-planned);result={carry,entitlement,used,planned,remaining:carry+entitlement-used,unplanned:carry+entitlement-used-planned}}return result}
+function renderStats22(y,v){if(!$('vacDetails'))return;let rows=Array.from({length:12},(_,i)=>summary(y+'-'+pad(i+1)).rows).flat(),past=rows.filter(x=>!x.future),work=0,credit=0,fund=0,pos=0,neg=0,breaks=0,worked=0,starts=[],ends=[],absence={};for(let x of past){let c=x.c;work+=c.work;credit+=c.credit;fund+=c.fund;pos+=Math.max(0,c.balance);neg+=Math.max(0,-c.balance);breaks+=c.gap+c.deduct+c.extra;if(c.raw>0){worked++;starts.push(x.d.intervals[0].start);let last=x.d.intervals.at(-1);if(last.end!==null)ends.push(last.end)}if(x.d&&x.d.status!=='work'){let a=absence[x.d.status]??={days:0,credit:0};a.days++;a.credit+=c.credit}}
+let h=n=>hm(Math.abs(n)),days=n=>decimalText(n/state.rules.work)+' dnů',avg=a=>a.length?hm(Math.round(a.reduce((n,x)=>n+x,0)/a.length)):'—';
+$('vacDetails').textContent='Převedeno: '+days(v.carry)+' · Nárok: '+days(v.entitlement)+' · Vyčerpáno: '+days(v.used)+' · Naplánováno: '+days(v.planned)+' · Zbývá: '+days(v.remaining)+' · Nenaplánováno: '+days(v.unplanned);$('workStats').textContent='Fond do dneška: '+h(fund)+' · Práce: '+h(work)+' · Uznaná nepřítomnost: '+h(credit)+' · Saldo: '+signed(work+credit-fund);$('overStats').textContent='Nadpracováno: '+h(pos)+' · Nedopracováno: '+h(neg)+' · Bilance: '+signed(pos-neg);$('absenceStats').textContent=Object.entries(absence).map(([k,a])=>labels[k]+': '+a.days+' dnů / '+h(a.credit)+' uznáno').join(' · ')||'Bez záznamů';$('arrivalStats').textContent='Průměrný příchod: '+avg(starts)+' · Průměrný odchod: '+avg(ends);$('breakStats').textContent='Přestávky celkem: '+h(breaks)+' · Průměr na den s prací: '+(worked?h(Math.round(breaks/worked)):'—');$('yearEntitlement').value=decimalText(v.entitlement/state.rules.work);$('openingYear').value=state.rules.vacationOpeningYear??Number(state.rules.start.slice(0,4));$('openingDays').value=decimalText((state.rules.vacationOpening??0)/state.rules.work)}
+
+function dayProblems(s,d,c){
+    if(!d)return c.fund>0&&s<today()?'Chybí příchod i odchod':'';
+    if(!d.intervals.length&&d.status==='work'&&c.fund&&s<today())return 'Chybí příchod';
+    if(d.intervals.some((v,i)=>i>0&&(d.intervals[i-1].end===null||d.intervals[i-1].end>v.start)))return 'Překryv intervalů';
+    if(c.invalid)return 'Chybí odchod';
+    if(state.records[s]?.conflict)return 'Konflikt synchronizace';
+    return '';
+}
+function drawAnnual(y){
+    const host=$('trend24'),list=$('dayIssues');
+    if(!host||!list)return;
+    list.replaceChildren();
+    let count=0,points=[];
+    for(let m=1;m<=12;m++){
+        const q=summary(y+'-'+pad(m)),rows=q.rows.filter(x=>!x.future);
+        if(rows.length)points.push({m,b:q.bal,over:rows.reduce((n,x)=>n+Math.max(0,x.c.balance),0)});
+        for(const x of rows){
+            const issue=dayProblems(x.s,x.d,x.c);
+            if(!issue)continue;
+            count++;
+            const b=document.createElement('button');
+            b.textContent=x.s+' · '+issue;
+            b.onclick=()=>{goto('dashboard');month=x.s.slice(0,7);openEditor(x.s)};
+            list.append(b);
+        }
+    }
+    $('issueSummary').textContent='Kontrola docházky · '+count+' upozornění';
+    if(!points.length){host.textContent='Pro zvolený rok zatím nejsou údaje.';return}
+    const low=Math.min(0,...points.map(p=>p.b)),high=Math.max(60,...points.flatMap(p=>[p.b,p.over]));
+    const py=v=>16+(high-v)*158/(high-low),px=m=>72+(m-1)*52;
+    const label=v=>signed(v).replace('−','-');
+    // Only numeric values and fixed labels are inserted into the chart.
+    host.innerHTML='<svg viewBox="0 0 690 210" role="img" aria-label="Měsíční přesčasy a saldo">'+
+        '<path stroke="currentColor" opacity=".3" d="M56 '+py(0)+'H680"/>'+
+        '<text x="0" y="16">'+label(high)+'</text><text x="0" y="178">'+label(low)+'</text>'+
+        points.map(p=>'<rect fill="#359e86" opacity=".65" x="'+(px(p.m)-12)+'" y="'+py(p.over)+'" width="24" height="'+(py(0)-py(p.over))+'"><title>'+hm(p.over)+'</title></rect><text text-anchor="middle" x="'+px(p.m)+'" y="201">'+pad(p.m)+'</text>').join('')+
+        '<polyline stroke="#5395ec" stroke-width="3" fill="none" points="'+points.map(p=>px(p.m)+','+py(p.b)).join(' ')+'"/>'+
+        points.map(p=>'<circle fill="#5395ec" cx="'+px(p.m)+'" cy="'+py(p.b)+'" r="5"><title>'+label(p.b)+'</title></circle>').join('')+'</svg>';
+}

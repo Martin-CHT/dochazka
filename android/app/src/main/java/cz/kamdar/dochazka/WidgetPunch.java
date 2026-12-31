@@ -22,7 +22,16 @@ final class WidgetPunch {
     private WebView background;
     private boolean sent;
 
+    static boolean writing() { return running != null; }
+    static boolean syncLive() {
+        WebView live = screen.get();
+        if (live == null || running != null) return false;
+        live.evaluateJavascript("if(typeof autoSync==='function')autoSync()",null);
+        return true;
+    }
+
     static void attach(WebView page) {
+        AttendanceSyncJob.yieldToUser();
         screen = new WeakReference<>(page);
         // If a tap is already being written, read storage only after it finishes.
         if (running == null) page.loadUrl(MainActivity.ORIGIN + "index.html");
@@ -36,18 +45,19 @@ final class WidgetPunch {
         if (running != null && running.waiting == page) running.waiting = null;
     }
 
-    private WidgetPunch(Context c, String action, BroadcastReceiver.PendingResult result) {
+    private WidgetPunch(Context c, String action, String undoId, BroadcastReceiver.PendingResult result) {
         context = c.getApplicationContext();
         pending = result;
-        script = "androidWidgetPunch(" + JSONObject.quote(action) + "," + System.currentTimeMillis() + ")";
+        script = "androidWidgetPunch(" + JSONObject.quote(action) + "," + System.currentTimeMillis() + "," + JSONObject.quote(undoId) + ")";
     }
 
-    static void start(Context c, String action, BroadcastReceiver.PendingResult pending) {
+    static void start(Context c, String action, String undoId, BroadcastReceiver.PendingResult pending) {
         if (running != null || SystemClock.elapsedRealtime() < nextTap) {
             pending.finish();
             return;
         }
-        WidgetPunch job = new WidgetPunch(c, action, pending);
+        AttendanceSyncJob.yieldToUser();
+        WidgetPunch job = new WidgetPunch(c, action, undoId, pending);
         running = job;
         job.handler.postDelayed(() -> job.finish(null), 8000);
         try {

@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             new Bridge().exportBinary("Dochazka-aktualizace.apk",android.util.Base64.encodeToString(data,android.util.Base64.NO_WRAP),"application/vnd.android.package-archive");return new JSONObject().put("ok",true).put("file","Vyber cílovou složku pro ověřené APK").toString();
         }finally{tmp.delete();}
     }
-    private static String sync(String request) throws Exception {
+    static String sync(String request) throws Exception {
         if(request.length()>12*1024*1024)throw new IOException("Příliš velká data.");
         JSONObject p=new JSONObject(request);String address=p.getString("url");
         if(!address.matches("https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]+/exec"))throw new IOException("Neplatná URL GAS.");

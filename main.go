@@ -117,43 +117,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch p {
-		case "api/state":
-			mu.Lock()
-			defer mu.Unlock()
-			if r.Method == "GET" {
-				b, e := os.ReadFile(dataFile)
-				if os.IsNotExist(e) {
-					reply(w, []byte("null"))
-					return
-				}
-				if e != nil || !json.Valid(b) {
-					fail(w, errors.New("Datový soubor nelze načíst. Obnovte ze zálohy; soubor nebyl přepsán."))
-					return
-				}
-				reply(w, b)
-				return
-			}
-			if r.Method != "POST" {
-				http.Error(w, "Method", 405)
-				return
-			}
-			b, e := readBody(w, r, 16<<20)
-			if e != nil || !json.Valid(b) || len(b) < 10 {
-				fail(w, errors.New("Neplatná data"))
-				return
-			}
-			if old, e := os.ReadFile(dataFile); e == nil && json.Valid(old) {
-				rotateBackup(old)
-				if e = atomic(dataFile+".bak", old); e != nil {
-					fail(w, e)
-					return
-				}
-			}
-			if e = atomic(dataFile, b); e != nil {
-				fail(w, e)
-				return
-			}
-			reply(w, []byte(`{"ok":true}`))
+		case "api/state","api/backup","api/recover":
+			stateAPI(w,r,p)
 		case "api/command":
 			if r.Method != "GET" {
 				http.Error(w, "Method", 405)
@@ -189,7 +154,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			reply(w, []byte(`{"ok":true}`))
-			go func() { time.Sleep(500 * time.Millisecond); os.Exit(0) }()
+			go func() { time.Sleep(500 * time.Millisecond); exitApp() }()
 		default:
 			http.NotFound(w, r)
 		}
@@ -234,25 +199,68 @@ func rotateBackup(b []byte) {
 }
 
 var commandMu sync.Mutex
-var command string
+type trayRequest struct{ action string; at time.Time }
+var commands []trayRequest
 var lastPoll time.Time
-
 func takeCommand() []byte {
-	commandMu.Lock()
-	defer commandMu.Unlock()
-	lastPoll = time.Now()
-	b, _ := json.Marshal(map[string]string{"action": command})
-	command = ""
-	return b
+    commandMu.Lock()
+    defer commandMu.Unlock()
+    lastPoll=time.Now()
+    mu.Lock();revision:=revisionText();mu.Unlock()
+    action:=""
+    if len(commands)>0{
+        action=commands[0].action
+        commands=commands[1:]
+    }
+    b,_:=json.Marshal(map[string]string{"action":action,"revision":revision})
+    return b
 }
 func queueCommand(action, u string) {
-	commandMu.Lock()
-	command = action
-	fresh := time.Since(lastPoll) < 5*time.Second
-	commandMu.Unlock()
-	if !fresh {
-		launch(u)
-	}
+    commandMu.Lock()
+    now:=time.Now()
+    if action!="quit"&&time.Since(lastPoll)>=5*time.Second&&len(commands)==0 {
+        err:=writeTray(action,now)
+        commandMu.Unlock()
+        if err!=nil{fatal(err.Error())}
+        return
+    }
+    commands=append(commands,trayRequest{action,now})
+    commandMu.Unlock()
+    // A window can close just after polling. Complete any abandoned punches locally.
+    time.AfterFunc(5500*time.Millisecond,func(){
+        commandMu.Lock()
+        if time.Since(lastPoll)<5*time.Second{commandMu.Unlock();return}
+        pending:=commands;commands=nil
+        var failed error
+        for _,cmd:=range pending{
+            if cmd.action!="quit"{if err:=writeTray(cmd.action,cmd.at);err!=nil{failed=err}}
+        }
+        commandMu.Unlock()
+        if failed!=nil{fatal(failed.Error())}
+    })
+}
+var stagedHash string
+func exitApp(){
+    updateMu.Lock()
+    if stagedHash!=""{
+        if err:=installStaged();err!=nil{fatal("Aktualizace zůstala připravena. "+err.Error())}
+    }
+    os.Exit(0)
+}
+func installStaged()error{
+    exe,err:=os.Executable();if err!=nil{return err}
+    pending:=filepath.Join(filepath.Dir(dataFile),"Dochazka-next.exe")
+    if !strings.EqualFold(filepath.Dir(exe),filepath.Dir(pending))||strings.EqualFold(exe,pending){return errors.New("Neplatná cesta aktualizace.")}
+    data,err:=os.ReadFile(pending);if err!=nil{return err}
+    sum:=sha256.Sum256(data)
+    if !strings.EqualFold(hex.EncodeToString(sum[:]),stagedHash){return errors.New("Kontrolní součet nesouhlasí.")}
+    previous:=exe+".previous-"+time.Now().Format("20060102-150405")
+    if err=os.Rename(exe,previous);err!=nil{return err}
+    if err=os.Rename(pending,exe);err!=nil{
+        if rollback:=os.Rename(previous,exe);rollback!=nil{return fmt.Errorf("Původní verze je v %s.",previous)}
+        return err
+    }
+    return nil
 }
 func main() {
 	exe, e := os.Executable()
@@ -316,5 +324,5 @@ func downloadUpdate22(w http.ResponseWriter,r *http.Request){
  hash:=sha256.New();n,err:=io.Copy(io.MultiWriter(tmp,hash),io.LimitReader(res.Body,limit+1));closeErr:=tmp.Close()
  if err!=nil||closeErr!=nil||n<1024||n>limit||!strings.EqualFold(hex.EncodeToString(hash.Sum(nil)),p.SHA256){fail(w,errors.New("Stažený soubor neodpovídá kontrolnímu součtu."));return}
  out:=filepath.Join(filepath.Dir(dataFile),"Dochazka-next.exe");if _,err=os.Stat(out);err==nil{fail(w,errors.New("Dochazka-next.exe už existuje. Přesuň nebo odstraň jej."));return}
- if err=os.Rename(name,out);err!=nil{fail(w,err);return};b,_=json.Marshal(map[string]any{"ok":true,"file":out});reply(w,b)
+ if err=os.Rename(name,out);err!=nil{fail(w,err);return};stagedHash=p.SHA256;b,_=json.Marshal(map[string]any{"ok":true,"file":out});reply(w,b)
 }
